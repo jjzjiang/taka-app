@@ -66,6 +66,15 @@ def settings() -> Config:
     return Config(str(values["url"]).strip().rstrip("/"), str(values["publishable_key"]).strip())
 
 
+def read_admin_status(api: RetailApi) -> bool:
+    try:
+        return api.rpc("taka_pos_admin_profile", {}) is True
+    except RetailError as error:
+        if error.code in {"PGRST202", "42883"}:
+            return False
+        raise
+
+
 def login(config):
     st.markdown("用你的员工或管理员账号登录。")
     with st.form("staff_login", clear_on_submit=True):
@@ -81,7 +90,7 @@ def login(config):
     try:
         api.sign_in(email, password)
         staff = api.staff()
-        staff["is_admin"] = api.is_admin()
+        staff["is_admin"] = read_admin_status(api)
         if not any(system in SYSTEMS for system in staff["systems"]):
             raise RetailError("staff_access_required")
     except RetailError as error:

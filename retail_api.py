@@ -91,14 +91,6 @@ class RetailApi:
             raise RetailError("staff_access_required")
         return rows[0]
 
-    def is_admin(self):
-        try:
-            return self.rpc("taka_pos_admin_profile", {}) is True
-        except RetailError as error:
-            if error.code in {"PGRST202", "42883"}:
-                return False
-            raise
-
     def catalog(self, system):
         products = []
         for offset in range(0, 100_000, 200):
