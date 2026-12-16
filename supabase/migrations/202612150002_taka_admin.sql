@@ -157,11 +157,16 @@ begin
     raise exception using errcode = '22023', message = 'TAKA_ADMIN_INVALID_PRODUCT';
   end if;
   select * into fields from jsonb_to_record(p_values) as v(
-    name text, color text, list_price_cents integer, cabinet integer, display integer, storage integer, active boolean
+    name text, color text, list_price_cents integer, unit_cost_cents integer, unit_cost_cny_cents integer, expected_received integer,
+    cabinet integer, display integer, storage integer, damaged integer, active boolean
   );
   if fields.name is null or length(btrim(fields.name)) not between 1 and 300
     or fields.color is null or length(fields.color) > 100
     or fields.list_price_cents is null or fields.list_price_cents not between 0 and 9999900
+    or fields.unit_cost_cents not between 0 and 9999900
+    or fields.unit_cost_cny_cents not between 0 and 99999000
+    or fields.expected_received not between 0 and 4000000
+    or fields.damaged not between 0 and 1000000
     or fields.cabinet is null or fields.cabinet not between 0 and 1000000
     or fields.display is null or fields.display not between 0 and 1000000
     or fields.storage is null or fields.storage not between 0 and 1000000
@@ -177,12 +182,18 @@ begin
     end if;
     update public.taka_pos_products set
       name = btrim(fields.name), color = btrim(fields.color), list_price_cents = fields.list_price_cents,
-      cabinet = fields.cabinet, display = fields.display, storage = fields.storage, active = fields.active
+      unit_cost_cents = case when p_values ? 'unit_cost_cents' then fields.unit_cost_cents else old_row.unit_cost_cents end,
+      unit_cost_cny_cents = case when p_values ? 'unit_cost_cny_cents' then fields.unit_cost_cny_cents else old_row.unit_cost_cny_cents end,
+      expected_received = case when p_values ? 'expected_received' then fields.expected_received else old_row.expected_received end,
+      cabinet = fields.cabinet, display = fields.display, storage = fields.storage,
+      damaged = coalesce(fields.damaged, old_row.damaged), active = fields.active
       where sku = p_sku and system = p_system returning * into saved_row;
   elsif p_expected is null then
-    insert into public.taka_pos_products (sku, system, name, color, list_price_cents, cabinet, display, storage, active)
+    insert into public.taka_pos_products (sku, system, name, color, list_price_cents, unit_cost_cents,
+      unit_cost_cny_cents, expected_received, cabinet, display, storage, damaged, active)
       values (btrim(p_sku), p_system, btrim(fields.name), btrim(fields.color), fields.list_price_cents,
-        fields.cabinet, fields.display, fields.storage, fields.active)
+        fields.unit_cost_cents, fields.unit_cost_cny_cents, fields.expected_received, fields.cabinet, fields.display, fields.storage,
+        coalesce(fields.damaged, 0), fields.active)
       on conflict (sku) do nothing returning * into saved_row;
     if not found then
       raise exception using errcode = '23505', message = 'TAKA_ADMIN_SKU_EXISTS';

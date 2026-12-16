@@ -38,6 +38,9 @@ ERRORS = {
     "TAKA_ADMIN_SKU_EXISTS": "这个 SKU 已存在，请选择已有商品或输入新 SKU。",
     "TAKA_ADMIN_INVALID_STAFF": "请核对员工名称和品类权限。",
     "TAKA_ADMIN_AUTH_USER_MISSING": "未找到已确认的登录账号。请检查 Authentication 的 User UID。",
+    "TAKA_INVALID_INVENTORY_BATCH": "批次内容无效，请核对数量和库位。",
+    "TAKA_INVENTORY_REFERENCE_USED": "这个批次编号已使用，请核对库存流水。",
+    "production_not_ready": "正式 Supabase 项目尚未完成初始化。请联系店长。",
 }
 
 
@@ -66,13 +69,18 @@ def settings() -> Config:
     return Config(str(values["url"]).strip().rstrip("/"), str(values["publishable_key"]).strip())
 
 
-def read_admin_status(api: RetailApi) -> bool:
-    try:
-        return api.rpc("taka_pos_admin_profile", {}) is True
-    except RetailError as error:
-        if error.code in {"PGRST202", "42883"}:
-            return False
-        raise
+def check_production(config):
+    if st.session_state.get("checked_production_url") == config.url:
+        return True
+    api = RetailApi(config)
+    with api.client:
+        try:
+            ready = api.request("POST", "/rest/v1/rpc/taka_pos_production_ready", data={}) is True
+        except RetailError:
+            ready = False
+    if ready:
+        st.session_state.checked_production_url = config.url
+    return ready
 
 
 def login(config):
@@ -90,7 +98,7 @@ def login(config):
     try:
         api.sign_in(email, password)
         staff = api.staff()
-        staff["is_admin"] = read_admin_status(api)
+        staff["is_admin"] = api.rpc("taka_pos_admin_profile", {}) is True
         if not any(system in SYSTEMS for system in staff["systems"]):
             raise RetailError("staff_access_required")
     except RetailError as error:
@@ -368,12 +376,15 @@ def workbench(api: RetailApi, staff: dict[str, Any]):
 
 
 def main():
-    st.set_page_config(page_title="Taka 零售管理系统 · 试用", layout="wide")
+    st.set_page_config(page_title="Taka 零售管理系统", layout="wide")
     st.title("Taka 零售管理系统")
     try:
         config = settings()
     except (KeyError, ValueError, StreamlitSecretNotFoundError):
-        st.error("请先在 Streamlit 私有 Secrets 中配置 Supabase 项目地址和 Publishable key。")
+        show_error(RetailError("production_not_ready"))
+        return
+    if not check_production(config):
+        show_error(RetailError("production_not_ready"))
         return
     api = st.session_state.get("api")
     if api is None:
@@ -382,7 +393,7 @@ def main():
     staff = st.session_state.staff
     with st.container(horizontal=True, vertical_alignment="center"):
         role = "管理员" if staff.get("is_admin") else "店员"
-        st.caption(f"{staff['display_name']} · {role} · 试用版")
+        st.caption(f"{staff['display_name']} · {role}")
         if st.button("退出账号"):
             logout(api)
     recover_order(api)

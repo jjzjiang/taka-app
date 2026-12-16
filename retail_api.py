@@ -82,14 +82,23 @@ class RetailApi:
             self.session = None
             self.client.close()
 
-    def rpc(self, name, args):
-        return self.request("POST", f"/rest/v1/rpc/{name}", authenticated=True, data=args)
+    def rpc(self, name, args, *, params=None):
+        return self.request("POST", f"/rest/v1/rpc/{name}", authenticated=True, data=args, params=params)
 
     def staff(self):
         rows = self.rpc("taka_pos_current_staff", {})
         if not rows:
             raise RetailError("staff_access_required")
         return rows[0]
+
+    def admin_catalog(self, system):
+        products = []
+        for offset in range(0, 100_000, 200):
+            page = self.rpc("taka_pos_admin_inventory", {"p_system": system}, params={"limit": 200, "offset": offset})
+            products.extend(page)
+            if len(page) < 200:
+                return products
+        raise RetailError("catalog_limit")
 
     def catalog(self, system):
         products = []

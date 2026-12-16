@@ -2,14 +2,17 @@ from datetime import timedelta
 from decimal import Decimal, ROUND_HALF_UP
 import csv
 import io
-from uuid import UUID
+import re
+from uuid import UUID, uuid4
 
 import streamlit as st
 
 from retail_api import RetailError
+from inventory_import import LOCATION_COLUMNS, parse_items, template
 
 
 PAGE_SIZE = 50
+INVENTORY_MODES = {"opening": "批量建档", "receive": "批量入库", "count": "批量盘点", "transfer": "货位调拨"}
 
 
 def select_page(key, count, rows):
@@ -127,13 +130,15 @@ def inventory(api, system, money, matching_products, stock_total):
     key = f"admin_inventory_{system}"
     if st.button("刷新库存", key=f"{key}_refresh"):
         refresh_snapshot(key)
-    products = saved_snapshot(api, key, "taka_pos_admin_inventory", system)
+    if key not in st.session_state:
+        st.session_state[key] = api.admin_catalog(system)
+    products = st.session_state[key]
     query = st.text_input("搜索商品", placeholder="商品、颜色或 SKU", key=f"{key}_search")
     visible = matching_products(products, query)
     rows = [
         {"SKU": p["sku"], "商品": p["name"], "颜色": p["color"],
          "展示": p["display"], "货柜": p["cabinet"], "储物间": p["storage"],
-         "总库存": stock_total(p), "单价": money(p["list_price_cents"]),
+         "可售库存": stock_total(p), "坏货": p["damaged"], "单价": money(p["list_price_cents"]),
          "状态": "在售" if p["active"] else "下架"}
         for p in visible
     ]
@@ -148,7 +153,8 @@ def inventory(api, system, money, matching_products, stock_total):
     version = st.session_state.get(f"{key}_version", 0)
     defaults = loaded or {
         "sku": "", "name": "", "color": "", "list_price_cents": 0,
-        "cabinet": 0, "display": 0, "storage": 0, "active": True,
+        "cabinet": 0, "display": 0, "storage": 0, "damaged": 0, "active": True,
+        "unit_cost_cents": None, "unit_cost_cny_cents": None, "expected_received": None,
     }
     with st.expander("编辑商品与库存" if loaded else "新增商品"):
         with st.form(f"{key}_edit_{selected}_{version}"):
@@ -159,13 +165,22 @@ def inventory(api, system, money, matching_products, stock_total):
                 "售价 SGD", min_value=0.0, max_value=99999.0,
                 step=0.01, format="%.2f", value=defaults["list_price_cents"] / 100,
             )
-            cabinet, display, storage = st.columns(3, wrap=True)
+            cost, cost_cny, ordered = st.columns(3, wrap=True)
+            cost_sgd_value = optional_decimal_input(cost, "进价成本 SGD", defaults["unit_cost_cents"], 99999.0)
+            cost_cny_value = optional_decimal_input(cost_cny, "人民币进价 CNY", defaults["unit_cost_cny_cents"], 999990.0)
+            ordered_value = ordered.number_input("应收到数量", min_value=0, max_value=4000000, step=1,
+                                                 value=defaults["expected_received"])
+            cabinet, display, storage, damaged = st.columns(4, wrap=True)
             values = {
                 "name": name, "color": color,
                 "list_price_cents": int((Decimal(str(price)) * 100).quantize(Decimal(1), rounding=ROUND_HALF_UP)),
+                "unit_cost_cents": cost_sgd_value,
+                "unit_cost_cny_cents": cost_cny_value,
+                "expected_received": ordered_value,
                 "cabinet": cabinet.number_input("货柜", min_value=0, max_value=1000000, value=defaults["cabinet"]),
                 "display": display.number_input("展示", min_value=0, max_value=1000000, value=defaults["display"]),
                 "storage": storage.number_input("储物间", min_value=0, max_value=1000000, value=defaults["storage"]),
+                "damaged": damaged.number_input("坏货", min_value=0, max_value=1000000, value=defaults["damaged"]),
                 "active": st.checkbox("在售", value=defaults["active"]),
             }
             submitted = st.form_submit_button("保存商品及库存", type="primary")
@@ -180,6 +195,138 @@ def inventory(api, system, money, matching_products, stock_total):
             st.session_state.catalogs.pop(system, None)
             st.session_state.admin_flash = f"已保存 {sku}。"
             st.rerun()
+
+
+def optional_decimal_input(column, label, cents, maximum):
+    value = column.number_input(label, min_value=0.0, max_value=maximum, step=0.01, format="%.2f",
+                                value=None if cents is None else cents / 100)
+    return None if value is None else int((Decimal(str(value)) * 100).quantize(Decimal(1)))
+
+
+def preview_table(items):
+    return [{
+        "SKU": item["sku"], "商品": item["values"]["name"], "颜色": item["values"]["color"],
+        **{label: f"{(item['expected'] or {}).get(location, 0)} → {item['values'][location]}"
+           for location, label in LOCATION_COLUMNS.items()},
+        "备注": item["note"],
+    } for item in items]
+
+
+def preview_transfer(chosen, source, destination, quantity):
+    if chosen is None or source == destination:
+        raise ValueError("请选择商品，以及不同的来源和目标库位。")
+    if chosen[source] < quantity or chosen[destination] + quantity > 1_000_000:
+        raise ValueError("来源库存不足或目标库位数量超出上限。")
+    values = chosen.copy()
+    values[source] -= quantity
+    values[destination] += quantity
+    return [{"sku": chosen["sku"], "expected": chosen, "values": values, "note": ""}]
+
+
+def inventory_operations(api, system, today):
+    op = st.selectbox("库存操作", [*INVENTORY_MODES, "history"],
+                      format_func=lambda option: INVENTORY_MODES.get(option, "出入库流水"))
+    key = f"stock_operation_{system}_{op}"
+    if op == "history":
+        offset = (st.session_state.get(key, 1) - 1) * PAGE_SIZE
+        history = api.rpc("taka_pos_admin_inventory_history", {"p_system": system, "p_offset": offset})
+        rows = [{"日期": row["business_date"], "批次": row["reference"], "操作": INVENTORY_MODES[row["mode"]],
+                 "操作人": row["display_name"], "SKU 数": row["row_count"], "备注": row["note"]}
+                for row in history["rows"]]
+        select_page(key, history["count"], rows)
+        display_rows(rows, f"inventory-batches-{system}.csv")
+        if rows:
+            reference = st.selectbox("查看批次明细", [row["批次"] for row in rows], index=None)
+            if reference:
+                items = api.rpc("taka_pos_admin_inventory_batch_details", {"p_system": system, "p_reference": reference})
+                st.dataframe(preview_table(items), hide_index=True, width="stretch")
+        return
+
+    catalog_key = f"admin_inventory_{system}"
+    if catalog_key not in st.session_state:
+        st.session_state[catalog_key] = api.admin_catalog(system)
+    catalog = st.session_state[catalog_key]
+    if op != "transfer":
+        st.download_button("下载 Excel 模板", template(op, catalog), f"{INVENTORY_MODES[op]}.xlsx",
+                           "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+        if op == "count" and len(catalog) > 300:
+            st.caption("盘点模板预填前 300 个商品。可替换商品名称、颜色或 SKU，按每批最多 300 个商品导入。")
+    with st.form(f"{key}_input"):
+        operation_date = st.date_input("业务日期", value=today())
+        ref = st.text_input("到货批次编号", max_chars=60).strip().upper() if op == "receive" else ""
+        note = st.text_input("批次备注", max_chars=500).strip()
+        if op == "transfer":
+            products = {product["sku"]: product for product in catalog}
+            selected = st.selectbox("商品", list(products), index=None,
+                                    format_func=lambda sku: f"{products[sku]['name']} · {sku}")
+            locations = [place for place in LOCATION_COLUMNS if place != "damaged"]
+            source = st.selectbox("从库位", locations, format_func=LOCATION_COLUMNS.get)
+            destination = st.selectbox("至库位", locations, index=1, format_func=LOCATION_COLUMNS.get)
+            quantity = st.number_input("调拨数量", min_value=1, max_value=1_000_000, step=1)
+        else:
+            if op == "count":
+                st.caption("填 0 表示盘点数量为零，留空表示保留该库位数量。")
+            upload = st.file_uploader("上传库存表", type=["xlsx", "csv"])
+        prepare = st.form_submit_button("预览库存变化")
+
+    state_key = f"{key}_preview"
+    if prepare:
+        st.session_state.pop(state_key, None)
+        if op == "receive" and not re.fullmatch(r"[A-Z0-9][A-Z0-9._/-]{0,59}", ref):
+            st.warning("请填到货批次编号，可以使用英文、数字、点、短线、下划线或斜杠。")
+            return
+        try:
+            latest = api.admin_catalog(system)
+            st.session_state[catalog_key] = latest
+            if op == "transfer":
+                chosen = next((product for product in latest if product["sku"] == selected), None)
+                items = preview_transfer(chosen, source, destination, quantity)
+            elif upload is None:
+                raise ValueError("请先上传 Excel 或 CSV。")
+            else:
+                items = parse_items(upload.name, upload.getvalue(), op, system, latest, operation_date)
+        except ValueError as error:
+            st.warning(str(error))
+            return
+        st.session_state[state_key] = {"p_system": system, "p_mode": op, "p_reference": ref or uuid4().hex.upper(),
+                                       "p_business_date": operation_date.isoformat(), "p_note": note, "p_rows": items}
+
+    if payload := st.session_state.get(state_key):
+        st.caption(f"预览 · {payload['p_business_date']} · {payload['p_reference']}")
+        st.dataframe(preview_table(payload["p_rows"]), hide_index=True, width="stretch")
+        if st.button("确认保存本批", type="primary", key=f"{key}_save"):
+            try:
+                count = api.rpc("taka_pos_admin_inventory_batch", payload)
+            except RetailError as error:
+                if error.message in {"TAKA_ADMIN_STOCK_CHANGED", "TAKA_ADMIN_SKU_EXISTS", "TAKA_INVENTORY_REFERENCE_USED"}:
+                    st.session_state.pop(state_key, None)
+                    refresh_snapshot(catalog_key)
+                raise
+            st.session_state.pop(state_key, None)
+            st.session_state.catalogs.pop(system, None)
+            refresh_snapshot(catalog_key)
+            st.session_state.admin_flash = f"{INVENTORY_MODES[op]}已保存，共 {count} 个 SKU。"
+            st.rerun()
+
+
+def margin(api, system, today, money):
+    dates = date_filters(today(), "admin_margin")
+    if dates is None:
+        return
+    items = api.rpc("taka_pos_admin_margin", {"p_system": system, **dates})
+    revenue = sum(item["revenue_cents"] for item in items)
+    known_revenue = sum(item["costed_revenue_cents"] for item in items)
+    costs = sum(item["cost_cents"] for item in items)
+    missing = sum(item["missing_cost"] for item in items)
+    st.metric("POS 营业额", money(revenue))
+    st.metric("已录成本订单的商品毛利", money(known_revenue - costs))
+    st.caption("商品毛利按结账时的 SGD 进价计算，未扣商场抽成和运营费用。")
+    if missing:
+        st.warning(f"{missing} 笔订单缺少商品成本，未计入商品毛利。")
+    rows = [{"日期": line["sale_date"], "订单数": line["orders"], "营业额 SGD": line["revenue_cents"] / 100,
+             "已录成本订单毛利 SGD": (line["costed_revenue_cents"] - line["cost_cents"]) / 100,
+             "缺成本订单": line["missing_cost"]} for line in items]
+    display_rows(rows, f"margin-{system}.csv")
 
 
 def staff_permissions(api, system, systems, allowed):
@@ -234,18 +381,19 @@ def admin_workbench(api, staff, systems, today, money, order_number, matching_pr
     if not allowed:
         st.warning("这个管理员还没有分配品类。")
         return
-    view = st.segmented_control(
-        "管理员页面", ["库存", "销售", "考勤", "员工权限"],
-        default="库存", required=True, key="admin_view", label_visibility="collapsed",
-    )
+    view = st.selectbox("管理员页面", ["库存", "库存操作", "销售", "商品毛利", "考勤", "员工权限"], key="admin_view")
     system = st.selectbox("管理品类", allowed, format_func=systems.get, key="admin_system")
     if notice := st.session_state.pop("admin_flash", None):
         st.success(notice)
     try:
         if view == "库存":
             inventory(api, system, money, matching_products, stock_total)
+        elif view == "库存操作":
+            inventory_operations(api, system, today)
         elif view == "销售":
             sales(api, system, today, money, order_number)
+        elif view == "商品毛利":
+            margin(api, system, today, money)
         elif view == "考勤":
             attendance(api, system, systems, today)
         else:
