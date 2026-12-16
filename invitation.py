@@ -25,7 +25,23 @@ _invitation_component = st.components.v2.component(
       if (fragment.get("type") !== "invite" && fragment.get("error_code") !== "otp_expired") return;
       const accessToken = fragment.get("access_token");
       const hasError = fragment.has("error") || fragment.has("error_code");
-      window.history.replaceState(window.history.state, "", window.location.pathname + window.location.search);
+      const clearLocation = (target) => {
+        target.history.replaceState(target.history.state, "", target.location.pathname + target.location.search);
+      };
+      clearLocation(window);
+      // Streamlit Community Cloud can mirror the invitation fragment in its same-origin outer frame.
+      if (window.parent !== window) {
+        try {
+          if (window.parent.location.origin === window.location.origin) {
+            const parentFragment = new URLSearchParams(window.parent.location.hash.slice(1));
+            const matchingInvite = accessToken && parentFragment.get("access_token") === accessToken;
+            const matchingExpiry = hasError && parentFragment.get("error_code") === "otp_expired";
+            if (matchingInvite || matchingExpiry) clearLocation(window.parent);
+          }
+        } catch {
+          // An external embedding page need not grant access to its address.
+        }
+      }
 
       const form = parentElement.querySelector("form");
       const status = form.querySelector("[role=status]");
