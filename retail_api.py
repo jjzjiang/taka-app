@@ -58,7 +58,7 @@ class RetailApi:
         if response.is_error:
             error = payload if isinstance(payload, dict) else {}
             raise RetailError(
-                str(error.get("code") or error.get("error_code") or response.status_code),
+                str(error.get("error_code") or error.get("code") or response.status_code),
                 str(error.get("message") or error.get("msg") or ""),
             )
         return payload
@@ -74,6 +74,14 @@ class RetailApi:
             "POST", "/auth/v1/token", params={"grant_type": "password"},
             data={"email": email.strip(), "password": password},
         ))
+
+    def verify_invitation(self, email, code):
+        self.update_session(self.request("POST", "/auth/v1/verify", data={
+            "email": email.strip(), "token": code.strip(), "type": "invite",
+        }))
+
+    def set_password(self, password):
+        self.request("PUT", "/auth/v1/user", authenticated=True, data={"password": password})
 
     def logout(self):
         try:
