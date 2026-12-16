@@ -40,6 +40,7 @@ ERRORS = {
     "TAKA_ADMIN_AUTH_USER_MISSING": "未找到已确认的登录账号。请检查 Authentication 的 User UID。",
     "TAKA_INVALID_INVENTORY_BATCH": "批次内容无效，请核对数量和库位。",
     "TAKA_INVENTORY_REFERENCE_USED": "这个批次编号已使用，请核对库存流水。",
+    "TAKA_ARCHIVE_ACCESS_DENIED": "该账号还没有开通历史资料的查阅权限。",
     "production_not_ready": "正式 Supabase 项目尚未完成初始化。请联系店长。",
 }
 

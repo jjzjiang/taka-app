@@ -13,6 +13,13 @@ from inventory_import import LOCATION_COLUMNS, parse_items, template
 
 PAGE_SIZE = 50
 INVENTORY_MODES = {"opening": "批量建档", "receive": "批量入库", "count": "批量盘点", "transfer": "货位调拨"}
+LEGACY_SHEETS = {
+    "Stock": "旧钛杯库存", "Silk_Stock": "丝绸库存", "NewTi_Stock": "新钛杯库存", "Ceramic_Stock": "景德镇瓷器库存",
+    "Sales": "旧钛杯销售", "Silk_Sales": "丝绸销售", "NewTi_Sales": "新钛杯销售", "Ceramic_Sales": "景德镇瓷器销售",
+    "Attendance": "考勤", "Employee": "员工档案", "B2B_Orders": "B2B 订单", "Feedback": "客户反馈",
+    "Restock_Log": "补货与库存操作", "Traffic_Log": "客流", "Campaigns": "档期", "Staff_Purchases": "员工内购",
+    "Lazada_Sales": "Lazada 销售", "Market_Insight_Snapshots": "市场观察", "Operating_Expenses": "经营支出",
+}
 
 
 def select_page(key, count, rows):
@@ -42,14 +49,36 @@ def display_rows(rows, filename):
         return
     st.dataframe(rows, hide_index=True, width="stretch")
     csv_file = io.StringIO()
-    writer = csv.DictWriter(csv_file, fieldnames=list(rows[0]))
-    writer.writeheader()
+    fields = list(dict.fromkeys(key for row in rows for key in row))
+    writer = csv.writer(csv_file)
+    writer.writerow([csv_value(field) for field in fields])
     for row in rows:
-        writer.writerow({
-            key: "'" + value if isinstance(value, str) and value.lstrip().startswith(("=", "+", "-", "@")) else value
-            for key, value in row.items()
-        })
+        writer.writerow([csv_value(row.get(field)) for field in fields])
     st.download_button("导出当前页 CSV", csv_file.getvalue().encode("utf-8-sig"), filename, "text/csv")
+
+
+def csv_value(value):
+    if isinstance(value, str) and value.lstrip().startswith(("=", "+", "-", "@")):
+        return "'" + value
+    return value
+
+
+def legacy_history(api):
+    st.subheader("历史资料")
+    st.caption("从 Google Sheets 迁移的历史记录，可查询和导出。")
+    sheets = {item["sheet_name"]: item["row_count"] for item in api.rpc("taka_pos_legacy_sheets", {})}
+    if not sheets:
+        st.info("还没有导入历史资料。")
+        return
+    selected = st.selectbox("历史工作表", list(sheets),
+                            format_func=lambda name: f"{LEGACY_SHEETS.get(name, name)} · {sheets[name]} 条")
+    search = st.text_input("搜索历史记录", max_chars=120).strip()
+    key = f"legacy_history_{selected}_{search}"
+    offset = (st.session_state.get(key, 1) - 1) * PAGE_SIZE
+    result = api.rpc("taka_pos_legacy_sheet_rows", {"p_sheet": selected, "p_search": search, "p_offset": offset})
+    rows = [item["cells"] for item in result["rows"]]
+    select_page(key, result["count"], rows)
+    display_rows(rows, f"taka-history-{selected}.csv")
 
 
 def sales(api, system, today, money, order_number):
@@ -381,7 +410,13 @@ def admin_workbench(api, staff, systems, today, money, order_number, matching_pr
     if not allowed:
         st.warning("这个管理员还没有分配品类。")
         return
-    view = st.selectbox("管理员页面", ["库存", "库存操作", "销售", "商品毛利", "考勤", "员工权限"], key="admin_view")
+    view = st.selectbox("管理员页面", ["库存", "库存操作", "销售", "商品毛利", "考勤", "员工权限", "历史资料"], key="admin_view")
+    if view == "历史资料":
+        try:
+            legacy_history(api)
+        except RetailError as error:
+            show_error(error)
+        return
     system = st.selectbox("管理品类", allowed, format_func=systems.get, key="admin_system")
     if notice := st.session_state.pop("admin_flash", None):
         st.success(notice)
