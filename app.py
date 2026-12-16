@@ -7,6 +7,7 @@ from zoneinfo import ZoneInfo
 import streamlit as st
 from streamlit.errors import StreamlitSecretNotFoundError
 
+from admin_ui import admin_workbench
 from retail_api import Config, RetailApi, RetailError
 
 
@@ -29,6 +30,14 @@ ERRORS = {
     "TAKA_INSUFFICIENT_STOCK": "库存不足，请刷新库存并核对购物车。",
     "TAKA_INVALID_ORDER": "请检查订单数量、单价及交易日期。",
     "TAKA_INVALID_SHIFT": "请核对考勤日期和上下班时间。",
+    "TAKA_ADMIN_ACCESS_DENIED": "该账号没有执行这项管理员操作的权限。",
+    "TAKA_ADMIN_INVALID_FILTER": "请重新核对日期范围和页码。",
+    "TAKA_ADMIN_INVALID_PRODUCT": "请检查 SKU、售价和库存数量。",
+    "TAKA_ADMIN_STOCK_CHANGED": "库存已经变化，调整没有保存。请刷新库存后再核对。",
+    "TAKA_ADMIN_STAFF_CHANGED": "员工权限已经变化，调整没有保存。请刷新员工名单。",
+    "TAKA_ADMIN_SKU_EXISTS": "这个 SKU 已存在，请选择已有商品或输入新 SKU。",
+    "TAKA_ADMIN_INVALID_STAFF": "请核对员工名称和品类权限。",
+    "TAKA_ADMIN_AUTH_USER_MISSING": "未找到已确认的登录账号。请检查 Authentication 的 User UID。",
 }
 
 
@@ -58,20 +67,21 @@ def settings() -> Config:
 
 
 def login(config):
-    st.markdown("用你已有的 Supabase 店员账号进入。")
+    st.markdown("用你的员工或管理员账号登录。")
     with st.form("staff_login", clear_on_submit=True):
-        email = st.text_input("店员邮箱", autocomplete="username")
+        email = st.text_input("账号邮箱", autocomplete="username")
         password = st.text_input("密码", type="password", autocomplete="current-password")
         submitted = st.form_submit_button("登录", type="primary", width="stretch")
     if not submitted:
         return
     if not email.strip() or not password:
-        st.warning("请输入店员邮箱和密码。")
+        st.warning("请输入账号邮箱和密码。")
         return
     api = RetailApi(config)
     try:
         api.sign_in(email, password)
         staff = api.staff()
+        staff["is_admin"] = api.is_admin()
         if not any(system in SYSTEMS for system in staff["systems"]):
             raise RetailError("staff_access_required")
     except RetailError as error:
@@ -349,8 +359,8 @@ def workbench(api: RetailApi, staff: dict[str, Any]):
 
 
 def main():
-    st.set_page_config(page_title="Taka 店员工作台 · 试用", layout="wide")
-    st.title("Taka 店员工作台")
+    st.set_page_config(page_title="Taka 零售管理系统 · 试用", layout="wide")
+    st.title("Taka 零售管理系统")
     try:
         config = settings()
     except (KeyError, ValueError, StreamlitSecretNotFoundError):
@@ -362,10 +372,20 @@ def main():
         return
     staff = st.session_state.staff
     with st.container(horizontal=True, vertical_alignment="center"):
-        st.caption(f"{staff['display_name']} · Streamlit 试用版")
+        role = "管理员" if staff.get("is_admin") else "店员"
+        st.caption(f"{staff['display_name']} · {role} · 试用版")
         if st.button("退出账号"):
             logout(api)
     recover_order(api)
+    if staff.get("is_admin") and not st.session_state.get("pending_order"):
+        surface = st.segmented_control(
+            "工作台入口", ["管理后台", "店员工作台"], default="管理后台", required=True,
+            label_visibility="collapsed",
+        )
+        if surface == "管理后台":
+            admin_workbench(api, staff, SYSTEMS, today, money, order_number,
+                            matching_products, stock_total, show_error)
+            return
     workbench(api, staff)
 
 

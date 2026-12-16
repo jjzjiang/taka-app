@@ -1,26 +1,21 @@
-# Taka 店员工作台 Streamlit 试用版
+# Taka 零售管理系统 · Streamlit 试用分支
 
-试用版接入已有 Supabase Retail Test 项目的店员权限、演示库存、销售流水和考勤。收银可搜索 SKU、修改数量和折扣、合并多个商品结账。桌面商品与购物车并排，窄屏使用 Streamlit 的自动换行布局。员工用现有 Supabase 账号登录。
+这个分支使用 Supabase Retail Test，保留现有店员的收银、库存、个人流水和考勤。管理员与员工共用登录页，管理员另外可以进入管理后台。
 
-## 部署
+## 更新已经部署的试用 App
 
-在 Streamlit Community Cloud 新建一项 App。仓库选 `jjzjiang/taka-app`，分支选 `streamlit-supabase-trial`，入口选 `streamlit_supabase_trial/app.py`。近入口的 `requirements.txt` 会提供依赖，Python 版本可用 3.12。
+1. 在 Supabase 的 Retail Test 项目打开 SQL Editor 并执行 `supabase/migrations/202612150002_taka_admin.sql`。脚本沿用现有商品、销售和考勤表。
+2. 确认要使用的管理员账号已在 `taka_pos_staff` 里。项目所有者在 SQL Editor 按确认过的用户 UUID 将该账号的 `is_admin` 设为 `true`，品类范围沿用账号现有的 `systems`。
+3. 把 `app.py`、`retail_api.py` 和 `admin_ui.py` 上传到 `streamlit-supabase-trial` 分支根目录并提交。该分支使用 `app.py` 作为 Streamlit 入口。现有 Streamlit Supabase 配置继续使用。
+4. 等新的提交部署成功后重新登录，即可打开「管理后台」。旧版的 `main` 分支可以继续承担原有业务。
 
-在试用 App 的 Advanced settings → Secrets 添加以下配置，把两个示例值换成 Retail Test 的项目地址和 Publishable key。
+## 本次管理员页面
 
-```toml
-[supabase]
-url = "https://你的项目ID.supabase.co"
-publishable_key = "sb_publishable_..."
-```
+- 库存可查看各库位库存、增改商品、调整库存和在售状态。库存编辑有记录，提交时会检查这段期间是否已有销售或其他库存更新。
+- 销售按品类和日期看员工流水、营业额和订单商品，也可导出当前页。
+- 考勤按品类和日期看上下班时间与工时，可以勾选包含共用班次。
+- 员工权限可以给已有并确认的 Supabase 登录账号分配品类，并修改员工账号状态。管理员的授予由项目所有者确认。
 
-访问试用网址，登录并选一个品类。先用演示商品完成一笔订单，再打开库存和销售流水核对。试用版和之前的网页样板使用同一个 Supabase 测试数据集，在任一页结账都会扣减这个测试库的库存。
+## 新数据与旧版功能
 
-## 本地运行
-
-在仓库根目录执行以下命令，并把同样的配置放到本地 `.streamlit/secrets.toml`，只供本地使用。
-
-```sh
-python -m pip install -r streamlit_supabase_trial/requirements.txt
-python -m streamlit run streamlit_supabase_trial/app.py
-```
+当前连接的是已有测试数据。正式商品和库存确认后再导入，历史流水按实际需求决定。旧版的批量入库、盘点底单、换货、毛利与净利润、经营收支、B2B、Lazada 和 BI 还需要按原口径接到 Supabase。
