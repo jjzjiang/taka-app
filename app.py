@@ -8,6 +8,7 @@ import streamlit as st
 from streamlit.errors import StreamlitSecretNotFoundError
 
 from admin_ui import admin_workbench
+from invitation import render_invitation
 from retail_api import Config, RetailApi, RetailError
 
 
@@ -22,8 +23,6 @@ ERRORS = {
     "network": "连接 Supabase 超时或中断。请检查网络后重试。",
     "invalid_credentials": "邮箱或密码有误，请再核对一下。",
     "email_not_confirmed": "这个邮箱还没在 Supabase 确认。",
-    "otp_expired": "验证码无效或已过期。请联系店长重新发送邀请。",
-    "weak_password": "这个密码未达到正式系统的要求，请换一个更长、更难猜的密码。",
     "staff_access_required": "请先在 Supabase 为这个账号开通店员权限。",
     "sign_in_required": "登录已过期，请重新登录。",
     "refresh_token_not_found": "登录已过期，请重新登录。",
@@ -88,15 +87,10 @@ def check_production(config):
 
 def login(config):
     st.markdown("用你的员工或管理员账号登录。")
-    if st.session_state.pop("invitation_completed", False):
-        st.success("密码已保存。请用邮箱和新密码登录。")
     with st.form("staff_login", clear_on_submit=True):
         email = st.text_input("账号邮箱", autocomplete="username")
         password = st.text_input("密码", type="password", autocomplete="current-password")
         submitted = st.form_submit_button("登录", type="primary", width="stretch")
-    if st.button("使用邀请邮件设置密码"):
-        st.session_state.show_invitation = True
-        st.rerun()
     if not submitted:
         return
     if not email.strip() or not password:
@@ -118,61 +112,6 @@ def login(config):
         st.session_state.catalogs = {}
         st.session_state.carts = {}
         st.rerun()
-
-
-def accept_invitation(config):
-    st.subheader("接受正式版邀请")
-    if error := st.session_state.pop("invitation_error", None):
-        show_error(error)
-    api = st.session_state.get("invitation_api")
-    with st.form("accept_invitation", clear_on_submit=True):
-        if api is None:
-            email = st.text_input("邀请邮箱", autocomplete="username").strip()
-            code = st.text_input("邮件验证码", max_chars=12, autocomplete="one-time-code").strip()
-        else:
-            st.caption("验证码已确认。请重新填写新密码。")
-        password = st.text_input("新密码", type="password", autocomplete="new-password")
-        password_again = st.text_input("再次输入新密码", type="password", autocomplete="new-password")
-        submitted = st.form_submit_button("保存新密码", type="primary", width="stretch")
-    if st.button("返回登录"):
-        if api is not None:
-            api.client.close()
-        st.session_state.pop("invitation_api", None)
-        st.session_state.pop("show_invitation", None)
-        st.rerun()
-    if not submitted:
-        return
-    if not password or password != password_again:
-        st.warning("请填写两次相同的新密码。")
-        return
-    if api is None:
-        if not email or not code.isascii() or not code.isdecimal():
-            st.warning("请填写收到邀请的邮箱和邮件里的数字验证码。")
-            return
-        api = RetailApi(config)
-        try:
-            api.verify_invitation(email, code)
-        except RetailError as error:
-            api.client.close()
-            show_error(error)
-            return
-        st.session_state.invitation_api = api
-    try:
-        api.set_password(password)
-    except RetailError as error:
-        if error.code in {"sign_in_required", "refresh_token_not_found", "refresh_token_already_used"}:
-            st.session_state.pop("invitation_api", None)
-            api.client.close()
-        st.session_state.invitation_error = error
-        st.rerun()
-    try:
-        api.logout()
-    except RetailError:
-        pass
-    st.session_state.pop("invitation_api", None)
-    st.session_state.pop("show_invitation", None)
-    st.session_state.invitation_completed = True
-    st.rerun()
 
 
 def logout(api):
@@ -451,10 +390,8 @@ def main():
         return
     api = st.session_state.get("api")
     if api is None:
-        if st.session_state.get("show_invitation"):
-            accept_invitation(config)
-        else:
-            login(config)
+        render_invitation(config)
+        login(config)
         return
     staff = st.session_state.staff
     with st.container(horizontal=True, vertical_alignment="center"):

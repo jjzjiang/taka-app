@@ -20,6 +20,8 @@ returning display_name, systems, is_admin;
 
 首个店长登录后，在「管理后台」的「员工权限」分配店员品类。店员的登录账号先在正式项目的 Supabase Authentication 建立并确认。
 
+使用 Supabase 默认邀请邮件时，把 Auth 的 Site URL 设置成正式 Streamlit 网址。邀请链接跳转回正式站后，受邀用户可以自行设置密码。
+
 ## 导入与营业
 
 - 「库存操作 → 批量建档」下载模板或上传兼容旧列名的 Excel/UTF-8 CSV。建档时必填商品名称和 SGD 售价。缺少 SKU 时会根据品类、名称和颜色生成 SKU。支持三个可售库位、坏货、应收数量及 SGD/CNY 进价。

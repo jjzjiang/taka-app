@@ -75,14 +75,6 @@ class RetailApi:
             data={"email": email.strip(), "password": password},
         ))
 
-    def verify_invitation(self, email, code):
-        self.update_session(self.request("POST", "/auth/v1/verify", data={
-            "email": email.strip(), "token": code.strip(), "type": "invite",
-        }))
-
-    def set_password(self, password):
-        self.request("PUT", "/auth/v1/user", authenticated=True, data={"password": password})
-
     def logout(self):
         try:
             self.request("POST", "/auth/v1/logout", authenticated=True, params={"scope": "local"})
