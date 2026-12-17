@@ -1,0 +1,25 @@
+.stApp .st-key-taka_desktop_nav { gap: .32rem; }
+.stApp .st-key-taka_desktop_nav button {
+  min-height: 36px; border-radius: 6px; padding: 4px 10px; white-space: nowrap;
+}
+.stApp .st-key-taka_desktop_nav [data-testid="stMarkdownContainer"] p { font-size: .84rem; }
+.stApp .st-key-taka_desktop_scopes {
+  border-bottom: 1px solid var(--taka-rule); padding: 0 0 .4rem; margin-bottom: .15rem;
+}
+.stApp .st-key-taka_desktop_scopes [data-testid="stCaptionContainer"] { padding-right: .4rem; }
+.stApp .st-key-taka_desktop_scopes button[kind="secondary"] {
+  background: var(--taka-wash); border-color: var(--taka-rule); color: var(--taka-green);
+  font-weight: 650;
+}
+.stApp .st-key-taka_desktop_row_1 {
+  padding-top: .27rem; border-top: 1px solid var(--taka-rule);
+}
+.stApp .st-key-taka_desktop_nav button[kind="tertiary"]:hover {
+  color: var(--taka-green); background: var(--taka-wash);
+}
+@media (min-width: 769px) {
+  .st-key-taka_mobile_system_picker { display: none; }
+}
+@media (max-width: 768px) {
+  .stApp:has(.st-key-taka_mobile_bar) .st-key-taka_desktop_nav { display: none; }
+}

@@ -31,6 +31,13 @@ except ModuleNotFoundError as exc:
         raise
     import erp_workspace_ui
 
+try:
+    import erp_desktop_nav
+except ModuleNotFoundError as exc:
+    if exc.name != "erp_desktop_nav":
+        raise
+    erp_desktop_nav = None
+
 # Popup BI is kept inside app.py so Streamlit Cloud can run even when only this file is deployed.
 BI_SKU_KEYS = ["商品名称", "颜色"]
 BI_INBOUND_OPS = {"入库", "初始建档", "Inbound", "Initial Setup"}
@@ -5534,23 +5541,36 @@ else:
         ACTIVE_SYSTEM_CONFIG["label"],
     )
     options = erp_workspace_ui.allowed_pages(role_now, ACTIVE_CATEGORY_SYSTEM, ACTIVE_SYSTEM_PAUSED)
+
+    def change_workspace_system(target=None):
+        selected = target if target is not None else st.session_state["workspace_system"]
+        if selected in system_options:
+            update_category_system_state(st.session_state, selected)
+
+    def select_workspace_system():
+        if st.session_state.get("workspace_system") != ACTIVE_CATEGORY_SYSTEM:
+            st.session_state["workspace_system"] = ACTIVE_CATEGORY_SYSTEM
+        st.selectbox(
+            t("当前系统", "Current system"), system_options, key="workspace_system",
+            format_func=lambda system: CATEGORY_SYSTEMS[system]["label"],
+            on_change=change_workspace_system,
+        )
+
     with st.container(key="taka_workspace_nav"):
-        if len(system_options) > 1:
+        if erp_desktop_nav is not None and erp_desktop_nav.apply_styles():
+            erp_desktop_nav.render(
+                workspace_page, options, t, {key: CATEGORY_SYSTEMS[key]["label"] for key in system_options},
+                ACTIVE_CATEGORY_SYSTEM, change_workspace_system,
+            )
+            if len(system_options) > 1:
+                with st.container(key="taka_mobile_system_picker"):
+                    select_workspace_system()
+        elif len(system_options) > 1:
             page_col, system_col = st.columns([3, 2])
             with page_col:
                 erp_workspace_ui.select_page(workspace_page, options, t, role_now)
             with system_col:
-                if st.session_state.get("workspace_system") != ACTIVE_CATEGORY_SYSTEM:
-                    st.session_state["workspace_system"] = ACTIVE_CATEGORY_SYSTEM
-
-                def change_workspace_system():
-                    update_category_system_state(st.session_state, st.session_state["workspace_system"])
-
-                st.selectbox(
-                    t("当前系统", "Current system"), system_options, key="workspace_system",
-                    format_func=lambda system: CATEGORY_SYSTEMS[system]["label"],
-                    on_change=change_workspace_system,
-                )
+                select_workspace_system()
         else:
             erp_workspace_ui.select_page(workspace_page, options, t, role_now)
     if mobile_bar := getattr(erp_workspace_ui, "mobile_bar", None):
