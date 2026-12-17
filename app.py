@@ -8,7 +8,6 @@ import streamlit as st
 from streamlit.errors import StreamlitSecretNotFoundError
 
 from admin_ui import admin_workbench
-from invitation import render_invitation
 from retail_api import Config, RetailApi, RetailError
 
 
@@ -21,9 +20,14 @@ DISCOUNTS = {
 }
 ERRORS = {
     "network": "连接 Supabase 超时或中断。请检查网络后重试。",
-    "invalid_credentials": "邮箱或密码有误，请再核对一下。",
-    "email_not_confirmed": "这个邮箱还没在 Supabase 确认。",
-    "staff_access_required": "请先在 Supabase 为这个账号开通店员权限。",
+    "invalid_credentials": "账号或密码有误，请再核对一下。",
+    "email_not_confirmed": "这个账号还未启用，请联系店长。",
+    "staff_access_required": "这个账号暂时无法使用，请联系店长检查权限。",
+    "staff_account_invalid": "请核对登录账号、员工姓名、密码和品类权限。",
+    "staff_username_taken": "这个登录账号已被使用。请先查看员工列表，或换一个账号。",
+    "staff_account_not_created": "账号未创建，请核对品类权限或联系系统管理员。",
+    "staff_account_unavailable": "账号服务暂时不可用，请稍后重试。",
+    "weak_password": "请换一个更长、更难猜的密码。",
     "sign_in_required": "登录已过期，请重新登录。",
     "refresh_token_not_found": "登录已过期，请重新登录。",
     "refresh_token_already_used": "登录已过期，请重新登录。",
@@ -85,20 +89,34 @@ def check_production(config):
     return ready
 
 
+@st.cache_data(ttl=10, show_spinner=False)
+def login_options(config):
+    api = RetailApi(config)
+    with api.client:
+        return [row["username"] for row in api.login_names()]
+
+
 def login(config):
-    st.markdown("用你的员工或管理员账号登录。")
+    try:
+        accounts = login_options(config)
+    except RetailError as error:
+        show_error(error)
+        return
+    if not accounts:
+        st.info("等待店长开通登录账号。")
+        return
     with st.form("staff_login", clear_on_submit=True):
-        email = st.text_input("账号邮箱", autocomplete="username")
+        username = st.selectbox("选择账号", accounts, index=None, placeholder="选择你的账号")
         password = st.text_input("密码", type="password", autocomplete="current-password")
         submitted = st.form_submit_button("登录", type="primary", width="stretch")
     if not submitted:
         return
-    if not email.strip() or not password:
-        st.warning("请输入账号邮箱和密码。")
+    if not username or not password:
+        st.warning("请选择账号并输入密码。")
         return
     api = RetailApi(config)
     try:
-        api.sign_in(email, password)
+        api.sign_in(username, password)
         staff = api.staff()
         staff["is_admin"] = api.rpc("taka_pos_admin_profile", {}) is True
         if not any(system in SYSTEMS for system in staff["systems"]):
@@ -390,7 +408,6 @@ def main():
         return
     api = st.session_state.get("api")
     if api is None:
-        render_invitation(config)
         login(config)
         return
     staff = st.session_state.staff

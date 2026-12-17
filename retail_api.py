@@ -5,6 +5,9 @@ import time
 import httpx
 
 
+ACCOUNT_DOMAIN = "taka-retail-pos.streamlit.app"
+
+
 class RetailError(Exception):
     def __init__(self, code: str, message: str = ""):
         super().__init__(message or code)
@@ -69,11 +72,19 @@ class RetailApi:
         self.session = data
         self.expires_at = time.time() + int(data.get("expires_in", 3600))
 
-    def sign_in(self, email, password):
+    def login_names(self):
+        return self.request("POST", "/rest/v1/rpc/taka_pos_login_names", data={})
+
+    def sign_in(self, username, password):
         self.update_session(self.request(
             "POST", "/auth/v1/token", params={"grant_type": "password"},
-            data={"email": email.strip(), "password": password},
+            data={"email": f"{username}@{ACCOUNT_DOMAIN}", "password": password},
         ))
+
+    def create_staff_account(self, username, display_name, password, systems):
+        return self.request("POST", "/functions/v1/taka-manage-staff", authenticated=True, data={
+            "username": username, "display_name": display_name, "password": password, "systems": systems,
+        })
 
     def logout(self):
         try:

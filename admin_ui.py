@@ -3,7 +3,7 @@ from decimal import Decimal, ROUND_HALF_UP
 import csv
 import io
 import re
-from uuid import UUID, uuid4
+from uuid import uuid4
 
 import streamlit as st
 
@@ -359,49 +359,65 @@ def margin(api, system, today, money):
 
 
 def staff_permissions(api, system, systems, allowed):
-    st.subheader("员工品类权限")
+    st.subheader("员工账号")
     key = f"admin_staff_{system}"
     if st.button("刷新员工名单", key=f"{key}_refresh"):
         refresh_snapshot(key)
     roster = saved_snapshot(api, key, "taka_pos_admin_staff", system)
+    aliases = {
+        row["user_id"]: row["username"]
+        for row in api.rpc("taka_pos_admin_login_names", {"p_system": system})
+    }
     if roster:
         st.dataframe([
-            {"员工": item["display_name"], "角色": "管理员" if item["is_admin"] else "员工",
+            {"登录账号": aliases.get(item["user_id"], ""), "员工": item["display_name"],
+             "角色": "管理员" if item["is_admin"] else "员工",
              "品类": "、".join(systems[value] for value in item["systems"]),
              "状态": "启用" if item["enabled"] else "停用"}
             for item in roster
         ], hide_index=True, width="stretch")
     editable = {item["user_id"]: item for item in roster if not item["is_admin"]}
-    selected = st.selectbox("管理账号", [None, *editable],
-        format_func=lambda uid: f"{editable[uid]['display_name']} · {uid[-8:]}" if uid else "为已有登录账号分配权限",
-        key=f"{key}_select")
+    selected = st.selectbox(
+        "管理员工账号", [None, *editable],
+        format_func=lambda uid: f"{editable[uid]['display_name']} · {aliases.get(uid, uid[-8:])}"
+        if uid else "新增员工账号",
+        key=f"{key}_select",
+    )
     loaded = editable.get(selected)
     version = st.session_state.get(f"{key}_version", 0)
-    with st.form(f"{key}_edit_{selected}_{version}"):
+    with st.form(f"{key}_edit_{selected}_{version}", clear_on_submit=loaded is None):
         if loaded is None:
-            st.caption("先在 Supabase Authentication 创建并确认登录账号，再填写该账号的 User UID。")
-        account = st.text_input("User UID", value=selected or "", disabled=bool(loaded)).strip()
-        name = st.text_input("员工显示名称", value=loaded["display_name"] if loaded else "", max_chars=100).strip()
+            username = st.text_input("登录账号", max_chars=32, placeholder="例如 staff-01").strip().lower()
+            password = st.text_input("初始密码", type="password", max_chars=72, autocomplete="new-password")
+        name = st.text_input("员工姓名", value=loaded["display_name"] if loaded else "", max_chars=100).strip()
         current = loaded["systems"] if loaded else [system]
         selected_systems = st.multiselect("可进入品类", allowed, default=current, format_func=systems.get)
-        enabled = st.checkbox("允许登录", value=loaded["enabled"] if loaded else True)
-        submitted = st.form_submit_button("保存员工权限", type="primary")
+        if loaded is not None:
+            enabled = st.checkbox("允许登录", value=loaded["enabled"])
+        submitted = st.form_submit_button("新增账号" if loaded is None else "保存员工权限", type="primary")
     if not submitted:
         return
-    try:
-        uid = str(UUID(account))
-    except ValueError:
-        st.warning("请填写有效的 User UID。")
-        return
     if not name or not selected_systems:
-        st.warning("请填写员工名称并分配至少一个品类。")
+        st.warning("请填写员工姓名并分配至少一个品类。")
         return
-    api.rpc("taka_pos_admin_save_staff", {
-        "p_system": system, "p_user_id": uid, "p_expected": loaded,
-        "p_display_name": name, "p_systems": selected_systems, "p_enabled": enabled,
-    })
-    refresh_snapshot(key)
-    st.session_state.admin_flash = "员工权限已更新。"
+    if loaded is None:
+        if not re.fullmatch(r"[a-z0-9][a-z0-9_-]{1,31}", username):
+            st.warning("账号用 2–32 个英文字母、数字、短线或下划线，并以字母或数字开头。")
+            return
+        if len(password) < 8 or len(password.encode("utf-8")) > 72:
+            st.warning("请设置至少 8 位的初始密码。")
+            return
+        api.create_staff_account(username, name, password, selected_systems)
+        notice = f"账号 {username} 已创建。员工可在登录页选择这个账号。"
+    else:
+        api.rpc("taka_pos_admin_save_staff", {
+            "p_system": system, "p_user_id": selected, "p_expected": loaded,
+            "p_display_name": name, "p_systems": selected_systems, "p_enabled": enabled,
+        })
+        notice = "员工权限已更新。"
+    for category in allowed:
+        refresh_snapshot(f"admin_staff_{category}")
+    st.session_state.admin_flash = notice
     st.rerun()
 
 
