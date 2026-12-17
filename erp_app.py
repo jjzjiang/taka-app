@@ -2932,7 +2932,7 @@ def get_employee_commission_view(commission_result, staff_name):
     }
 
 # --- 1. 配置与云端数据库初始化 ---
-st.set_page_config(page_title="Taka Retail", layout="wide", initial_sidebar_state="collapsed")
+st.set_page_config(page_title=erp_workspace_ui.BRAND_NAME, layout="wide", initial_sidebar_state="collapsed")
 erp_workspace_ui.apply_styles()
 
 erp_workbook = None
@@ -5444,7 +5444,7 @@ def select_workspace_language():
 
 if role_now is None:
     with st.container(key="workspace_login"):
-        erp_workspace_ui.masthead(t("零售工作台登录", "Sign in to Taka"))
+        erp_workspace_ui.masthead(t("零售工作台登录", "Retail workspace sign-in"))
         select_workspace_language()
         login_type = st.radio(t("请选择您的身份", "Select Role"), [t("🧑‍💼 人员 / 🏭 合作方 / 📊 市场洞察", "🧑‍💼 Staff / 🏭 Partner / 📊 Market Insight"), t("👑 店长/管理员", "👑 Admin")], horizontal=True)
         
@@ -5545,6 +5545,7 @@ else:
                 )
         else:
             erp_workspace_ui.select_page(workspace_page, options, t, role_now)
+    erp_workspace_ui.mobile_bar(workspace_page, options, t, role_now)
 
 with st.sidebar:
     erp_workspace_ui.side_brand()

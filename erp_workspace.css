@@ -22,14 +22,24 @@
 }
 .taka-masthead { border-bottom: 1px solid var(--taka-rule); padding: .25rem 0 .85rem; }
 .taka-mark {
-  display: grid; place-items: center; flex: 0 0 auto; width: 44px; height: 44px;
-  background: #193e35; color: white; border-bottom: 3px solid var(--taka-orange);
-  border-radius: 7px; font: 700 26px/1 Georgia, serif;
+  display: block; flex: 0 0 auto; width: 44px; height: 44px;
+  object-fit: contain; border-radius: 7px;
 }
-.taka-side-brand .taka-mark { width: 32px; height: 32px; font-size: 19px; }
-.taka-side-brand strong, .taka-heading > span {
-  color: var(--taka-green); font-size: .73rem; font-weight: 700;
+.taka-mark-fallback {
+  display: grid; place-items: center; background: #20211d; color: #faf7ef;
+  font: 700 17px/1 Georgia, serif;
 }
+.taka-side-brand .taka-mark { width: 32px; height: 32px; }
+.taka-wordmark {
+  display: inline-flex; align-items: center; gap: .55rem; max-width: 100%;
+  color: var(--taka-forest); font-size: .81rem; font-weight: 700; line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+.taka-partner {
+  display: flex; flex: none; align-items: center;
+  border-left: 1px solid var(--taka-rule); padding-left: .55rem;
+}
+.taka-partner img { display: block; width: 19px; height: 19px; }
 .taka-heading { flex: 1; min-width: 0; }
 .taka-heading h1 {
   color: var(--taka-ink); font-size: 1.65rem; font-weight: 700;
@@ -43,6 +53,7 @@
 .st-key-taka_workspace_nav { padding-bottom: .55rem; border-bottom: 1px solid var(--taka-rule); }
 .st-key-taka_workspace_nav label { font-weight: 650; }
 .st-key-taka_workspace_nav [role="group"] { border-color: #bacbbd; background: var(--taka-paper); }
+.st-key-taka_mobile_bar { display: none; }
 .st-key-workspace_login { max-width: 31rem; margin: clamp(.7rem, 9vh, 6rem) auto 0; }
 .st-key-workspace_login [data-testid="stRadio"] { margin-top: .45rem; }
 .st-key-workspace_login [data-testid="stButton"] { margin-top: .25rem; }
@@ -124,7 +135,10 @@
   [data-testid="stMainBlockContainer"] { padding: 3.15rem .95rem 4rem; }
   .taka-heading h1 { font-size: 1.3rem; }
   .taka-context { font-size: .75rem; max-width: 36%; }
-  .taka-mark { width: 37px; height: 37px; font-size: 22px; }
+  .taka-mark { width: 37px; height: 37px; }
+  .taka-wordmark { gap: .4rem; font-size: .75rem; }
+  .taka-partner { padding-left: .4rem; }
+  .taka-partner img { width: 17px; height: 17px; }
   .stApp [data-testid="stHeading"] h1 { font-size: 1.35rem; }
   .stApp [data-testid="stMetricValue"] { font-size: 1.35rem; }
   .stApp [data-testid="stHorizontalBlock"] { flex-wrap: wrap; row-gap: .75rem; }
@@ -132,10 +146,58 @@
   .stApp [data-testid="stHorizontalBlock"] > [data-testid="stColumn"]:has([data-testid="stMetric"]):not(:has([data-testid="stHorizontalBlock"])) {
     flex: 1 1 calc(50% - 1rem); min-width: min(8rem, 100%);
   }
-  .st-key-taka_workspace_nav [data-testid="stHorizontalBlock"] > [data-testid="stColumn"] {
-    flex: 1 1 calc(50% - .5rem);
+  .st-key-taka_desktop_pages,
+  .st-key-taka_workspace_nav [data-testid="stColumn"]:has(.st-key-taka_desktop_pages),
+  .st-key-taka_workspace_nav:not(:has(.st-key-workspace_system)) { display: none; }
+  .stApp:has(.st-key-taka_mobile_bar) {
+    --taka-dock: 64px;
   }
+  .stApp:has(.st-key-taka_mobile_bar) [data-testid="stMainBlockContainer"] {
+    padding-bottom: calc(var(--taka-dock) + env(safe-area-inset-bottom) + 1.5rem);
+  }
+  .st-key-taka_mobile_bar {
+    display: flex; position: fixed; z-index: 40; inset: auto 0 0;
+    width: 100%; box-sizing: border-box; padding: 5px max(6px, env(safe-area-inset-right))
+      calc(5px + env(safe-area-inset-bottom)) max(6px, env(safe-area-inset-left));
+    background: var(--taka-paper); border-top: 1px solid var(--taka-rule);
+  }
+  .st-key-taka_mobile_bar [data-testid="stHorizontalBlock"] {
+    display: flex; flex-wrap: nowrap; gap: 2px;
+  }
+  .stApp .st-key-taka_mobile_bar [data-testid="stHorizontalBlock"] > [data-testid="stColumn"] {
+    flex: 1 1 0; min-width: 0;
+  }
+  .stApp .st-key-taka_mobile_bar button {
+    height: 52px; min-height: 44px; padding: 3px 1px;
+    display: flex; flex-direction: column; align-items: center; justify-content: center;
+    gap: 1px; font-size: .72rem; white-space: nowrap; border-radius: 6px;
+  }
+  .stApp .st-key-taka_mobile_bar button[kind="primary"] {
+    background: #125849; color: #fff; border-color: #125849;
+  }
+  .stApp .st-key-taka_mobile_bar button [data-testid="stMarkdownContainer"] p {
+    font-size: .72rem; white-space: nowrap;
+  }
+  .st-key-taka_mobile_bar button [data-has-shortcut] {
+    display: flex; flex-direction: column; align-items: center; gap: 2px;
+  }
+  .st-key-taka_mobile_bar [data-testid="stPopoverButton"] > div > [aria-hidden="true"] {
+    display: none;
+  }
+  .st-key-taka_mobile_page_list {
+    display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px;
+    width: min(344px, calc(100vw - 56px)); max-height: min(66dvh, 440px); overflow-y: auto;
+  }
+  .st-key-taka_mobile_page_list button {
+    white-space: normal; min-height: 44px; height: 100%; padding: 5px 7px;
+    justify-content: flex-start; text-align: start; border: 1px solid var(--taka-rule);
+    border-radius: 6px;
+  }
+  .st-key-taka_mobile_page_list button p { font-size: .82rem; line-height: 1.25; }
   .stApp :is([data-testid="stButton"],[data-testid="stDownloadButton"],[data-testid="stFormSubmitButton"]) button { min-height: 44px; white-space: normal; }
   .stApp :is([data-baseweb="input"],[data-baseweb="select"] > div,[data-testid="stSelectbox"] [role="group"]) { min-height: 44px; }
   .stApp :is(input,textarea) { font-size: 16px; }
+}
+@media (max-width: 350px) {
+  .taka-context { display: none; }
 }

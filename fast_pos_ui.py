@@ -10,7 +10,7 @@ import streamlit as st
 def _component():
     path = Path(__file__)
     return st.components.v2.component(
-        "taka_fast_pos_workbench_v2",
+        "taka_fast_pos_workbench_v3",
         html='<div class="till"></div>',
         css=path.with_name("fast_pos.css").read_text(encoding="utf-8"),
         js=path.with_name("fast_pos.js").read_text(encoding="utf-8"),

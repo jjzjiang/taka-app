@@ -300,7 +300,7 @@ export default function ({ data, parentElement, setTriggerValue }) {
     state.desktopCart.hidden = !selling;
     state.cartShortcut.hidden = !selling;
     state.nav.replaceChildren();
-    for (const [key,label,glyph] of [["pos",tx("收银","Sell"),"cart"],["stock",tx("库存","Stock"),"stock"],["orders",tx("流水","Sales"),"orders"]]) {
+    for (const [key,label,glyph] of [["pos",tx("商品","Items"),"cart"],["stock",tx("库存速查","Stock check"),"stock"],["orders",tx("最近流水","Recent sales"),"orders"]]) {
       const action = button(label,"quiet",() => {
         state.view = key; remember(); renderView();
         if (key === "orders" && !state.data.orders) event("orders");
