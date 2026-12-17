@@ -2,20 +2,16 @@
 .till { container: taka / inline-size; --ink:#232b2a; --muted:#52635a; --line:#dfe5dd; --soft:#f2f5ef; --teal:#125849; --accent:#df784a; --paper:#fff; color:var(--ink); font: 14px/1.5 -apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif; }
 .till * { box-sizing:border-box; }
 .till [hidden] { display:none !important; }
-.till h1,.till h2,.till p { margin:0; letter-spacing:0; }
-.till h1 { font-size:26px; line-height:1.2; }
+.till h2,.till p { margin:0; letter-spacing:0; }
 .till h2 { font-size:16px; }
 .till svg { width:19px; height:19px; flex:none; vertical-align:middle; }
 .till button,.till input,.till select { font:inherit; color:inherit; }
 .till button { cursor:pointer; }
 .till button:disabled { cursor:not-allowed; opacity:.48; }
 .till :focus-visible { outline:2px solid var(--teal); outline-offset:2px; }
-.till .head,.till .brand,.till .tools,.till .nav,.till .section-head,.till .item-name,.till .stepper { display:flex; align-items:center; gap:9px; }
-.till .head { justify-content:space-between; flex-wrap:wrap; padding:10px 0 15px; border-bottom:1px solid var(--line); }
-.till .brand { min-width:0; }
-.till .mark { display:grid; place-items:center; width:40px; height:40px; flex:none; background:#193e35; border-bottom:3px solid var(--accent); border-radius:7px; color:#fff; font:700 24px Georgia,serif; }
-.till .brand small,.till .system,.till .dim { color:var(--muted); }
-.till .system { padding:6px 10px; border:1px solid var(--line); border-radius:6px; background:var(--soft); min-height:40px; max-width:100%; }
+.till .head,.till .nav,.till .section-head,.till .item-name,.till .stepper { display:flex; align-items:center; gap:9px; }
+.till .head { justify-content:space-between; }
+.till .dim { color:var(--muted); }
 .till .nav { gap:5px; }
 .till .nav button,.till .quiet,.till .icon,.till .primary { display:inline-flex; align-items:center; justify-content:center; gap:6px; min-height:40px; border:1px solid var(--line); border-radius:6px; background:var(--paper); padding:6px 11px; text-align:center; }
 .till .nav button[aria-pressed=true],.till .quiet:hover:enabled,.till .icon:hover:enabled { border-color:#9abca8; background:#e4f0e8; color:var(--teal); }
@@ -24,7 +20,7 @@
 .till .icon svg { width:17px; height:17px; }
 .till .primary { min-height:44px; background:var(--teal); border-color:var(--teal); color:white; }
 .till .primary:hover:enabled { background:#104b3f; }
-.till .surface { background:var(--soft); padding:15px; margin-top:12px; border-radius:7px; }
+.till .surface { margin-top:12px; }
 .till .work { display:grid; grid-template-columns:minmax(0,1fr) minmax(270px,320px); gap:14px; align-items:start; }
 .till .work.single { grid-template-columns:minmax(0,1fr); }
 .till .panel { background:var(--paper); border:1px solid var(--line); border-radius:7px; min-width:0; }
@@ -69,14 +65,10 @@
 .till .record { display:grid; grid-template-columns:minmax(95px,1fr) minmax(105px,1.1fr) 50px 90px; gap:10px; align-items:center; padding:10px 14px; border-top:1px solid var(--line); overflow-wrap:anywhere; }
 .till .record small { display:block; color:var(--muted); }
 @container taka (max-width:760px) {
-  .till .head { padding-bottom:10px; gap:8px; }
-  .till .head .brand { flex:1 1 45%; }
-  .till .head .tools { flex:1 1 100%; min-width:0; }
+  .till .head { gap:8px; }
   .till .nav { flex:1; display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); }
   .till .nav button { padding:5px; min-height:44px; }
-  .till h1 { font-size:22px; }
-  .till .mark { width:34px; height:34px; font-size:20px; }
-  .till .surface { padding:8px; margin-top:8px; }
+  .till .surface { margin-top:8px; }
   .till .work { grid-template-columns:minmax(0,1fr); }
   .till .desktop-cart { display:none; }
   .till .mobile-cart { display:flex; position:sticky; bottom:calc(8px + env(safe-area-inset-bottom)); width:100%; margin-top:8px; box-shadow:0 3px 10px #193e3533; justify-content:space-between; }

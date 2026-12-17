@@ -22,6 +22,7 @@ from erp_auth import hash_pin, pin_matches, protect_staff_rows
 from erp_identity import ManagerIdentity, OWNER
 import fast_pos
 import fast_pos_ui
+import erp_workspace_ui
 
 # Popup BI is kept inside app.py so Streamlit Cloud can run even when only this file is deployed.
 BI_SKU_KEYS = ["商品名称", "颜色"]
@@ -2931,7 +2932,8 @@ def get_employee_commission_view(commission_result, staff_name):
     }
 
 # --- 1. 配置与云端数据库初始化 ---
-st.set_page_config(page_title="Taka 零售终极管理系统", layout="wide")
+st.set_page_config(page_title="Taka Retail", layout="wide", initial_sidebar_state="collapsed")
+erp_workspace_ui.apply_styles()
 
 erp_workbook = None
 manager_identity = None
@@ -5406,267 +5408,44 @@ if st.session_state.pop("_category_restore_needs_rerun", False):
 
 # 日期筛选已改为各看板独立选择，不再使用侧边栏全局档期。
 
-# ================= 🚀 侧边栏 =================
-use_quick_workspace = False
-if requested_surface := st.session_state.pop("retail_surface_next", None):
-    st.session_state.retail_surface = requested_surface
-with st.sidebar:
-    quick_sidebar = (erp_workbook is not None and hasattr(st.components, "v2")
-                      and st.session_state.role in {"admin", "employee"}
-                      and st.session_state.get("retail_surface", "quick") == "quick")
-    if quick_sidebar:
-        st.markdown('<div class="taka-side-brand"><span>T</span><strong>TAKA</strong></div>', unsafe_allow_html=True)
-    else:
-        st.header(t("🔐 系统门禁", "🔐 System Access"))
-    
-    if st.session_state.role is not None:
-        if st.session_state.role == "admin": user_emoji = "👑"
-        elif st.session_state.role == "supplier": user_emoji = "🏭"
-        elif st.session_state.role == "showcase": user_emoji = "📊"
-        elif st.session_state.role == "jewel": user_emoji = "🏢"
-        else: user_emoji = "🧑‍💼"
-        
-        if quick_sidebar:
-            st.caption(st.session_state.current_user)
-        else:
-            st.success(t(f"{user_emoji} 欢迎回来：{st.session_state.current_user}", f"{user_emoji} Welcome back: {st.session_state.current_user}"))
-            st.caption(t(f"当前系统：{ACTIVE_SYSTEM_CONFIG['label']}{'（旧品牌）' if ACTIVE_CATEGORY_SYSTEM == 'titanium' else ''}", f"Current system: {ACTIVE_SYSTEM_CONFIG['label']}"))
-        
-        logout_label = t("退出账号", "Sign out") if quick_sidebar else t("🚪 退出系统 (交接班)", "🚪 Logout (Handover)")
-        if st.button(logout_label, use_container_width=True):
-            st.session_state.role = None
-            st.session_state.current_user = None
-            st.session_state.allowed_category_systems = []
-            st.session_state.pop("employee_daily_close_snapshot", None)
-            st.session_state.pop("employee_daily_close_flash", None)
-            st.query_params.clear()
-            st.rerun()
-            
-        is_admin = (st.session_state.role == "admin")
-        if erp_workbook is not None and hasattr(st.components, "v2") and st.session_state.role in {"admin", "employee"}:
-            surfaces = {"quick": t("零售工作台", "Retail workbench"),
-                        "full": t("完整后台" if is_admin else "完整员工功能", "Full workspace")}
-            use_quick_workspace = st.selectbox(t("工作台", "Workspace"), list(surfaces),
-                                               format_func=surfaces.get, key="retail_surface") == "quick"
-            if use_quick_workspace:
-                language = st.selectbox("Language / 语言", ["cn", "en"],
-                                        index=0 if st.session_state.lang == "cn" else 1,
-                                        format_func={"cn": "中文", "en": "English"}.get, key="quick_workbench_language")
-                if language != st.session_state.lang:
-                    st.session_state.lang = language
-                    st.rerun()
-        
-        if not use_quick_workspace:
-            st.divider()
+# ================= Taka Workspace =================
+role_now = st.session_state.get("role")
+system_options = []
+if role_now == "admin":
+    system_options = list(CATEGORY_SYSTEMS)
+elif role_now == "employee":
+    matching_employee = df_employee.loc[
+        df_employee['员工姓名'].fillna('').astype(str).str.strip().eq(str(st.session_state.current_user).strip())
+    ]
+    current_permissions = (parse_allowed_systems(matching_employee.iloc[0][SYSTEM_PERMISSION_COL])
+                           if len(matching_employee) == 1 else st.session_state.get('allowed_category_systems', []))
+    system_options = filter_operating_systems(current_permissions, df_system_settings)
+    st.session_state.allowed_category_systems = system_options
+    if system_options and ACTIVE_CATEGORY_SYSTEM not in system_options:
+        update_category_system_state(st.session_state, system_options[0])
+        st.rerun()
 
-        if is_admin and not use_quick_workspace:
-            system_keys = list(CATEGORY_SYSTEMS.keys())
-            system_labels = [CATEGORY_SYSTEMS[key]["label"] + ("（旧品牌·已暂停）" if key == 'titanium' and LEGACY_TITANIUM_PAUSED else "（旧品牌）" if key == 'titanium' else "") for key in system_keys]
-            current_idx = system_keys.index(ACTIVE_CATEGORY_SYSTEM) if ACTIVE_CATEGORY_SYSTEM in system_keys else 0
-            selected_label = st.radio("当前系统", system_labels, index=current_idx, key="admin_category_system_selector")
-            selected_key = system_keys[system_labels.index(selected_label)]
-            if selected_key != st.session_state.get("current_category_system", DEFAULT_CATEGORY_SYSTEM):
-                update_category_system_state(st.session_state, selected_key)
-                st.rerun()
-        if is_admin and not use_quick_workspace:
-            if ACTIVE_CATEGORY_SYSTEM == 'titanium':
-                with st.expander('旧钛杯运营状态', expanded=ACTIVE_SYSTEM_PAUSED):
-                    st.info('当前已暂停，可查历史但不能写入。' if ACTIVE_SYSTEM_PAUSED else '当前仍在运营；确认暂停后将关闭旧品牌写入。')
-                    confirm_state = st.checkbox('确认切换旧品牌运营状态', key='confirm_legacy_state')
-                    if st.button('恢复旧品牌运营' if ACTIVE_SYSTEM_PAUSED else '暂停旧品牌运营',
-                                 disabled=not confirm_state, use_container_width=True):
-                        st.session_state.sheet_versions[SYSTEM_SETTINGS_SHEET] = st.session_state.sheet_versions.get(SYSTEM_SETTINGS_SHEET, 0) + 1
-                        latest_settings = load_data(SYSTEM_SETTINGS_SHEET, SYSTEM_SETTINGS_COLS)
-                        if (system_operating_state(latest_settings, 'titanium') == '暂停') != ACTIVE_SYSTEM_PAUSED:
-                            st.error('旧品牌状态刚被其他页面修改，请刷新后再试。')
-                        else:
-                            latest_settings = latest_settings[latest_settings['系统键'].astype(str).str.strip().ne('titanium')].reset_index(drop=True)
-                            latest_settings.loc[len(latest_settings)] = ['titanium', '运营中' if ACTIVE_SYSTEM_PAUSED else '暂停', datetime.now().strftime('%Y/%m/%d %H:%M:%S')]
-                            save_data(latest_settings, SYSTEM_SETTINGS_SHEET)
-                            st.rerun()
-                    staff_roles = {'店长', '全职店员', '兼职店员', '实习生'}
-                    migration_candidates = df_employee.loc[
-                        df_employee['职位'].isin(staff_roles)
-                        & df_employee['状态'].ne('离职')
-                        & df_employee[SYSTEM_PERMISSION_COL].map(lambda value: 'titanium' in parse_allowed_systems(value) and 'titanium_new' not in parse_allowed_systems(value))
-                    ]
-                    if not migration_candidates.empty:
-                        st.caption(f"可授权新钛杯的现有店员：{', '.join(migration_candidates['员工姓名'].astype(str))}")
-                        confirm_grant = st.checkbox('确认给上列店员增加新钛杯权限', key='confirm_new_titanium_staff')
-                        if st.button('批量增加新钛杯权限', disabled=not confirm_grant, use_container_width=True):
-                            fresh_emp = JIT_fetch([EMP_SHEET])[EMP_SHEET]
-                            changed_names = set()
-                            for row_idx, row in fresh_emp.iterrows():
-                                name = str(row.get('员工姓名', '')).strip()
-                                if (name in set(migration_candidates['员工姓名'].astype(str))
-                                        and str(row.get('职位', '')) in staff_roles
-                                        and str(row.get('状态', '')) != '离职'
-                                        and 'titanium' in parse_allowed_systems(row.get(SYSTEM_PERMISSION_COL, ''))
-                                        and 'titanium_new' not in parse_allowed_systems(row.get(SYSTEM_PERMISSION_COL, ''))):
-                                    fresh_emp.at[row_idx, SYSTEM_PERMISSION_COL] = grant_new_titanium_permission(row[SYSTEM_PERMISSION_COL])
-                                    changed_names.add(name)
-                            if changed_names:
-                                save_data(fresh_emp, EMP_SHEET)
-                                verified = JIT_fetch([EMP_SHEET])[EMP_SHEET]
-                                verified_names = {str(row['员工姓名']).strip() for _, row in verified.iterrows()
-                                                  if 'titanium_new' in parse_allowed_systems(row.get(SYSTEM_PERMISSION_COL, ''))}
-                                if changed_names <= verified_names:
-                                    st.success(f'已为 {len(changed_names)} 位店员增加新钛杯权限。')
-                                    st.rerun()
-                                else:
-                                    st.error('权限回读未通过，请刷新核对后再试。')
-            st.divider()
-            st.header("🛠️ 核心管理")
-            if st.button("📤 批量建档 / 入库", use_container_width=True, disabled=ACTIVE_SYSTEM_PAUSED):
-                st.session_state.admin_page = "bulk_inventory"
-                st.rerun()
-            st.download_button(
-                "⬇️ 下载入库模板",
-                data=_build_bulk_inventory_template_bytes(),
-                file_name="Taka_批量入库模板.xlsx",
-                mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-                use_container_width=True,
-                disabled=ACTIVE_SYSTEM_PAUSED,
-                key="sidebar_bulk_inventory_template",
-            )
-            with st.expander("➕ 新增产品建档 (Add SKU)"):
-                if ACTIVE_SYSTEM_PAUSED:
-                    st.warning('旧品牌已暂停，建档提交已禁用。')
-                try:
-                    new_sku_fx_quote = _fetch_daily_cny_per_sgd()
-                    new_sku_default_fx_rate = round(
-                        float(new_sku_fx_quote["rate"]), 4
-                    )
-                    st.caption(
-                        f"当前参考汇率：1 SGD = {new_sku_default_fx_rate:.4f} CNY "
-                        f"（ECB {new_sku_fx_quote['date']}）。建档时可修改。"
-                    )
-                except Exception:
-                    new_sku_default_fx_rate = 5.3000
-                    st.warning(
-                        "暂时无法获取 ECB 当日汇率，已填入备用汇率 5.3000。"
-                        "请按实际结算汇率修改。"
-                    )
-                with st.form("new_sku"):
-                    n_name = st.text_input("产品名称")
-                    n_color = st.text_input("颜色")
-                    c1, c2 = st.columns(2)
-                    n_rmb_cost = c1.number_input(
-                        "人民币进价 CNY",
-                        min_value=0.0,
-                        value=0.0,
-                        format="%.2f",
-                        help="填写后会优先按右侧汇率自动换算新币进价。",
-                    )
-                    n_fx_rate = c2.number_input(
-                        "换算汇率（1 SGD = CNY）",
-                        min_value=0.0001,
-                        value=float(new_sku_default_fx_rate),
-                        step=0.0001,
-                        format="%.4f",
-                        help="默认为 ECB 参考汇率，可改为银行或厂商实际结算汇率。",
-                    )
-                    c3, c4, c5 = st.columns(3)
-                    n_cost = c3.number_input(
-                        "新币进价 SGD（CNY 留空时使用）",
-                        min_value=0.0,
-                        value=0.0,
-                        format="%.2f",
-                    )
-                    n_price = c4.number_input("售价", min_value=0.0, format="%.2f")
-                    n_expect = c5.number_input("应收", min_value=0.0)
-                    i1, i2, i3, i4 = st.columns(4)
-                    n_disp = i1.number_input("展示", min_value=0.0)
-                    n_shelf = i2.number_input("货柜", min_value=0.0)
-                    n_stor = i3.number_input("储物", min_value=0.0)
-                    n_dmg = i4.number_input("坏货", min_value=0.0)
-                    st.caption(
-                        "填写人民币进价时，系统会在确认建档时自动计算并锁定新币进价。"
-                    )
-                    if st.form_submit_button("确认建档", disabled=ACTIVE_SYSTEM_PAUSED):
-                        if n_name and n_color:
-                            try:
-                                resolved_n_cost = (
-                                    _convert_cny_to_sgd_cost(n_rmb_cost, n_fx_rate)
-                                    if n_rmb_cost > 0
-                                    else round(float(n_cost), 2)
-                                )
-                            except ValueError as new_sku_cost_error:
-                                st.error(str(new_sku_cost_error))
-                            else:
-                                fresh = JIT_fetch([STOCK_SHEET, RESTOCK_SHEET])
-                                latest_stock, latest_restock = fresh[STOCK_SHEET], fresh[RESTOCK_SHEET]
-                                total = n_disp + n_shelf + n_stor
-                                stored_rmb_cost = round(float(n_rmb_cost), 2) if n_rmb_cost > 0 else ""
-                                new_r = pd.DataFrame([[n_name, n_color, resolved_n_cost, stored_rmb_cost, n_price, n_expect, n_disp, n_shelf, n_stor, n_dmg, 0, total]], columns=STOCK_COLS)
-                                latest_stock = pd.concat([latest_stock, new_r], ignore_index=True)
-                                if total > 0 or n_dmg > 0:
-                                    log_date = datetime.now().strftime("%Y/%m/%d")
-                                    init_note = "系统建档"
-                                    if n_rmb_cost > 0:
-                                        init_note += (
-                                            f"；人民币进价 ¥{n_rmb_cost:.2f}"
-                                            f"；建档汇率 1 SGD = {n_fx_rate:.4f} CNY"
-                                        )
-                                    init_log = pd.DataFrame([[log_date, "初始建档", n_name, n_color, total+n_dmg, "多库位", resolved_n_cost, init_note]], columns=RESTOCK_COLS)
-                                    latest_restock = pd.concat([init_log, latest_restock], ignore_index=True)
-                                with atomic_erp_write():
-                                    if total > 0 or n_dmg > 0:
-                                        save_data(latest_restock, RESTOCK_SHEET)
-                                    save_data(latest_stock, STOCK_SHEET)
-                                st.success(
-                                    f"✅ 云端建档成功！锁定新币进价 S${resolved_n_cost:.2f}"
-                                )
-                                st.rerun()
-                        else:
-                            st.warning("请填写产品名称和颜色。")
-            st.divider()
-            if st.button("📅 档期中心 / Popup 对比", use_container_width=True, disabled=ACTIVE_SYSTEM_PAUSED):
-                st.session_state.admin_page = "campaign_bi"
-                st.rerun()
-            if ACTIVE_CATEGORY_SYSTEM == "titanium":
-                if st.button("📦 品类销售分析", use_container_width=True, disabled=ACTIVE_SYSTEM_PAUSED):
-                    st.session_state.admin_page = "product_category_sales"
-                    st.rerun()
-                if st.button("🔒 脱敏数据 / 市场洞察", use_container_width=True, disabled=ACTIVE_SYSTEM_PAUSED):
-                    st.session_state.admin_page = "market_insight"
-                    st.rerun()
-            if st.button("🧾 经营收支", use_container_width=True, disabled=ACTIVE_SYSTEM_PAUSED):
-                st.session_state.admin_page = "expenses"
-                st.rerun()
-            if st.session_state.get("admin_page") in {
-                "campaign_bi", "product_category_sales", "market_insight",
-                "market_insight_preview", "expenses", "bulk_inventory",
-            }:
-                if st.button("↩️ 返回日常管理台", use_container_width=True):
-                    st.session_state.admin_page = "main"
-                    st.rerun()
-        elif st.session_state.role == "employee":
-            matching_employee = df_employee.loc[
-                df_employee['员工姓名'].fillna('').astype(str).str.strip().eq(str(st.session_state.current_user).strip())
-            ]
-            current_permissions = (parse_allowed_systems(matching_employee.iloc[0][SYSTEM_PERMISSION_COL])
-                                   if len(matching_employee) == 1 else st.session_state.get('allowed_category_systems', []))
-            allowed_systems = filter_operating_systems(
-                current_permissions, df_system_settings
-            )
-            st.session_state.allowed_category_systems = allowed_systems
-            if not allowed_systems:
-                st.warning('当前授权的系统已暂停，请联系管理员为你开通新系统。')
-                st.stop()
-            if ACTIVE_CATEGORY_SYSTEM not in allowed_systems:
-                update_category_system_state(st.session_state, allowed_systems[0])
-                st.rerun()
-            if len(allowed_systems) > 1 and not use_quick_workspace:
-                system_labels = [CATEGORY_SYSTEMS[key]["label"] for key in allowed_systems]
-                current_idx = allowed_systems.index(ACTIVE_CATEGORY_SYSTEM) if ACTIVE_CATEGORY_SYSTEM in allowed_systems else 0
-                selected_label = st.radio("我的系统", system_labels, index=current_idx, key="employee_category_system_selector")
-                selected_key = allowed_systems[system_labels.index(selected_label)]
-                if selected_key != ACTIVE_CATEGORY_SYSTEM:
-                    update_category_system_state(st.session_state, selected_key)
-                    st.rerun()
-    
-    else:
+workspace_page = erp_workspace_ui.resolve_page(
+    role_now, ACTIVE_CATEGORY_SYSTEM, st.session_state.admin_page, ACTIVE_SYSTEM_PAUSED,
+)
+use_quick_workspace = (
+    workspace_page == "pos" and erp_workbook is not None and hasattr(st.components, "v2")
+)
+is_market_insight_surface = workspace_page in {"showcase", "jewel", "market_insight_preview"}
+
+def select_workspace_language():
+    language = st.selectbox("Language / 语言", ["cn", "en"],
+                            index=0 if st.session_state.lang == "cn" else 1,
+                            format_func={"cn": "中文", "en": "English"}.get, key="workspace_language")
+    if language != st.session_state.lang:
+        st.session_state.lang = language
+        st.rerun()
+
+
+if role_now is None:
+    with st.container(key="workspace_login"):
+        erp_workspace_ui.masthead(t("零售工作台登录", "Sign in to Taka"))
+        select_workspace_language()
         login_type = st.radio(t("请选择您的身份", "Select Role"), [t("🧑‍💼 人员 / 🏭 合作方 / 📊 市场洞察", "🧑‍💼 Staff / 🏭 Partner / 📊 Market Insight"), t("👑 店长/管理员", "👑 Admin")], horizontal=True)
         
         if login_type == t("👑 店长/管理员", "👑 Admin"):
@@ -5734,18 +5513,209 @@ with st.sidebar:
                                 st.rerun()
                             else:
                                 st.error(t("❌ 密码不匹配！", "❌ Incorrect PIN!"))
+    st.stop()
 
-if st.session_state.role is None:
-    col_t, col_l = st.columns([8, 2])
-    with col_t:
-        st.title(t("🏙️ Takashimaya 零售管理系统", "🏙️ Takashimaya Retail System"))
-    with col_l:
-        lang_choice = st.radio("🌐 Language", ["中文", "English"], index=0 if st.session_state.lang == 'cn' else 1, horizontal=True)
-        if (lang_choice == "中文" and st.session_state.lang != "cn") or (lang_choice == "English" and st.session_state.lang != "en"):
-            st.session_state.lang = 'cn' if lang_choice == "中文" else 'en'
-            st.rerun()
-    st.info(t("👈 请在左侧选择您的身份并完成登录。", "👈 Please select your role on the left menu to login."))
-    st.stop()  
+if role_now == "employee" and not system_options:
+    erp_workspace_ui.masthead(t("考勤与工作台", "Staff workspace"))
+    st.warning('当前授权的系统已暂停，请联系管理员为你开通新系统。')
+elif is_market_insight_surface:
+    erp_workspace_ui.masthead(erp_workspace_ui.page_label(workspace_page, t, role_now))
+else:
+    erp_workspace_ui.masthead(
+        erp_workspace_ui.page_label(workspace_page, t, role_now),
+        ACTIVE_SYSTEM_CONFIG["label"],
+    )
+    options = erp_workspace_ui.allowed_pages(role_now, ACTIVE_CATEGORY_SYSTEM, ACTIVE_SYSTEM_PAUSED)
+    with st.container(key="taka_workspace_nav"):
+        if len(system_options) > 1:
+            page_col, system_col = st.columns([3, 2])
+            with page_col:
+                erp_workspace_ui.select_page(workspace_page, options, t, role_now)
+            with system_col:
+                if st.session_state.get("workspace_system") != ACTIVE_CATEGORY_SYSTEM:
+                    st.session_state["workspace_system"] = ACTIVE_CATEGORY_SYSTEM
+
+                def change_workspace_system():
+                    update_category_system_state(st.session_state, st.session_state["workspace_system"])
+
+                st.selectbox(
+                    t("当前系统", "Current system"), system_options, key="workspace_system",
+                    format_func=lambda system: CATEGORY_SYSTEMS[system]["label"],
+                    on_change=change_workspace_system,
+                )
+        else:
+            erp_workspace_ui.select_page(workspace_page, options, t, role_now)
+
+with st.sidebar:
+    erp_workspace_ui.side_brand()
+    st.caption(st.session_state.current_user)
+    select_workspace_language()
+    logout_label = t("退出账号", "Sign out")
+    if st.button(logout_label, use_container_width=True):
+        st.session_state.role = None
+        st.session_state.current_user = None
+        st.session_state.allowed_category_systems = []
+        st.session_state.pop("employee_daily_close_snapshot", None)
+        st.session_state.pop("employee_daily_close_flash", None)
+        st.session_state.admin_page = "main"
+        st.query_params.clear()
+        st.rerun()
+
+if role_now == "employee" and not system_options:
+    st.stop()
+
+if role_now == "admin" and workspace_page == "inventory_settings":
+    if ACTIVE_CATEGORY_SYSTEM == 'titanium':
+        with st.expander('旧钛杯运营状态', expanded=ACTIVE_SYSTEM_PAUSED):
+            st.info('当前已暂停，可查历史但不能写入。' if ACTIVE_SYSTEM_PAUSED else '当前仍在运营；确认暂停后将关闭旧品牌写入。')
+            confirm_state = st.checkbox('确认切换旧品牌运营状态', key='confirm_legacy_state')
+            if st.button('恢复旧品牌运营' if ACTIVE_SYSTEM_PAUSED else '暂停旧品牌运营',
+                         disabled=not confirm_state, use_container_width=True):
+                st.session_state.sheet_versions[SYSTEM_SETTINGS_SHEET] = st.session_state.sheet_versions.get(SYSTEM_SETTINGS_SHEET, 0) + 1
+                latest_settings = load_data(SYSTEM_SETTINGS_SHEET, SYSTEM_SETTINGS_COLS)
+                if (system_operating_state(latest_settings, 'titanium') == '暂停') != ACTIVE_SYSTEM_PAUSED:
+                    st.error('旧品牌状态刚被其他页面修改，请刷新后再试。')
+                else:
+                    latest_settings = latest_settings[latest_settings['系统键'].astype(str).str.strip().ne('titanium')].reset_index(drop=True)
+                    latest_settings.loc[len(latest_settings)] = ['titanium', '运营中' if ACTIVE_SYSTEM_PAUSED else '暂停', datetime.now().strftime('%Y/%m/%d %H:%M:%S')]
+                    save_data(latest_settings, SYSTEM_SETTINGS_SHEET)
+                    st.rerun()
+            staff_roles = {'店长', '全职店员', '兼职店员', '实习生'}
+            migration_candidates = df_employee.loc[
+                df_employee['职位'].isin(staff_roles)
+                & df_employee['状态'].ne('离职')
+                & df_employee[SYSTEM_PERMISSION_COL].map(lambda value: 'titanium' in parse_allowed_systems(value) and 'titanium_new' not in parse_allowed_systems(value))
+            ]
+            if not migration_candidates.empty:
+                st.caption(f"可授权新钛杯的现有店员：{', '.join(migration_candidates['员工姓名'].astype(str))}")
+                confirm_grant = st.checkbox('确认给上列店员增加新钛杯权限', key='confirm_new_titanium_staff')
+                if st.button('批量增加新钛杯权限', disabled=not confirm_grant, use_container_width=True):
+                    fresh_emp = JIT_fetch([EMP_SHEET])[EMP_SHEET]
+                    changed_names = set()
+                    for row_idx, row in fresh_emp.iterrows():
+                        name = str(row.get('员工姓名', '')).strip()
+                        if (name in set(migration_candidates['员工姓名'].astype(str))
+                                and str(row.get('职位', '')) in staff_roles
+                                and str(row.get('状态', '')) != '离职'
+                                and 'titanium' in parse_allowed_systems(row.get(SYSTEM_PERMISSION_COL, ''))
+                                and 'titanium_new' not in parse_allowed_systems(row.get(SYSTEM_PERMISSION_COL, ''))):
+                            fresh_emp.at[row_idx, SYSTEM_PERMISSION_COL] = grant_new_titanium_permission(row[SYSTEM_PERMISSION_COL])
+                            changed_names.add(name)
+                    if changed_names:
+                        save_data(fresh_emp, EMP_SHEET)
+                        verified = JIT_fetch([EMP_SHEET])[EMP_SHEET]
+                        verified_names = {str(row['员工姓名']).strip() for _, row in verified.iterrows()
+                                          if 'titanium_new' in parse_allowed_systems(row.get(SYSTEM_PERMISSION_COL, ''))}
+                        if changed_names <= verified_names:
+                            st.success(f'已为 {len(changed_names)} 位店员增加新钛杯权限。')
+                            st.rerun()
+                        else:
+                            st.error('权限回读未通过，请刷新核对后再试。')
+    st.subheader("新增产品建档")
+    if st.button("📤 批量建档 / 入库", use_container_width=True, disabled=ACTIVE_SYSTEM_PAUSED):
+        st.session_state.admin_page = "bulk_inventory"
+        st.rerun()
+    st.download_button(
+        "⬇️ 下载入库模板",
+        data=_build_bulk_inventory_template_bytes(),
+        file_name="Taka_批量入库模板.xlsx",
+        mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        use_container_width=True,
+        disabled=ACTIVE_SYSTEM_PAUSED,
+        key="sidebar_bulk_inventory_template",
+    )
+    with st.expander("➕ 新增产品建档 (Add SKU)", expanded=not ACTIVE_SYSTEM_PAUSED):
+        if ACTIVE_SYSTEM_PAUSED:
+            st.warning('旧品牌已暂停，建档提交已禁用。')
+        try:
+            new_sku_fx_quote = _fetch_daily_cny_per_sgd()
+            new_sku_default_fx_rate = round(
+                float(new_sku_fx_quote["rate"]), 4
+            )
+            st.caption(
+                f"当前参考汇率：1 SGD = {new_sku_default_fx_rate:.4f} CNY "
+                f"（ECB {new_sku_fx_quote['date']}）。建档时可修改。"
+            )
+        except Exception:
+            new_sku_default_fx_rate = 5.3000
+            st.warning(
+                "暂时无法获取 ECB 当日汇率，已填入备用汇率 5.3000。"
+                "请按实际结算汇率修改。"
+            )
+        with st.form("new_sku"):
+            n_name = st.text_input("产品名称")
+            n_color = st.text_input("颜色")
+            c1, c2 = st.columns(2)
+            n_rmb_cost = c1.number_input(
+                "人民币进价 CNY",
+                min_value=0.0,
+                value=0.0,
+                format="%.2f",
+                help="填写后会优先按右侧汇率自动换算新币进价。",
+            )
+            n_fx_rate = c2.number_input(
+                "换算汇率（1 SGD = CNY）",
+                min_value=0.0001,
+                value=float(new_sku_default_fx_rate),
+                step=0.0001,
+                format="%.4f",
+                help="默认为 ECB 参考汇率，可改为银行或厂商实际结算汇率。",
+            )
+            c3, c4, c5 = st.columns(3)
+            n_cost = c3.number_input(
+                "新币进价 SGD（CNY 留空时使用）",
+                min_value=0.0,
+                value=0.0,
+                format="%.2f",
+            )
+            n_price = c4.number_input("售价", min_value=0.0, format="%.2f")
+            n_expect = c5.number_input("应收", min_value=0.0)
+            i1, i2, i3, i4 = st.columns(4)
+            n_disp = i1.number_input("展示", min_value=0.0)
+            n_shelf = i2.number_input("货柜", min_value=0.0)
+            n_stor = i3.number_input("储物", min_value=0.0)
+            n_dmg = i4.number_input("坏货", min_value=0.0)
+            st.caption(
+                "填写人民币进价时，系统会在确认建档时自动计算并锁定新币进价。"
+            )
+            if st.form_submit_button("确认建档", disabled=ACTIVE_SYSTEM_PAUSED):
+                if n_name and n_color:
+                    try:
+                        resolved_n_cost = (
+                            _convert_cny_to_sgd_cost(n_rmb_cost, n_fx_rate)
+                            if n_rmb_cost > 0
+                            else round(float(n_cost), 2)
+                        )
+                    except ValueError as new_sku_cost_error:
+                        st.error(str(new_sku_cost_error))
+                    else:
+                        fresh = JIT_fetch([STOCK_SHEET, RESTOCK_SHEET])
+                        latest_stock, latest_restock = fresh[STOCK_SHEET], fresh[RESTOCK_SHEET]
+                        total = n_disp + n_shelf + n_stor
+                        stored_rmb_cost = round(float(n_rmb_cost), 2) if n_rmb_cost > 0 else ""
+                        new_r = pd.DataFrame([[n_name, n_color, resolved_n_cost, stored_rmb_cost, n_price, n_expect, n_disp, n_shelf, n_stor, n_dmg, 0, total]], columns=STOCK_COLS)
+                        latest_stock = pd.concat([latest_stock, new_r], ignore_index=True)
+                        if total > 0 or n_dmg > 0:
+                            log_date = datetime.now().strftime("%Y/%m/%d")
+                            init_note = "系统建档"
+                            if n_rmb_cost > 0:
+                                init_note += (
+                                    f"；人民币进价 ¥{n_rmb_cost:.2f}"
+                                    f"；建档汇率 1 SGD = {n_fx_rate:.4f} CNY"
+                                )
+                            init_log = pd.DataFrame([[log_date, "初始建档", n_name, n_color, total+n_dmg, "多库位", resolved_n_cost, init_note]], columns=RESTOCK_COLS)
+                            latest_restock = pd.concat([init_log, latest_restock], ignore_index=True)
+                        with atomic_erp_write():
+                            if total > 0 or n_dmg > 0:
+                                save_data(latest_restock, RESTOCK_SHEET)
+                            save_data(latest_stock, STOCK_SHEET)
+                        st.success(
+                            f"✅ 云端建档成功！锁定新币进价 S${resolved_n_cost:.2f}"
+                        )
+                        st.rerun()
+                else:
+                    st.warning("请填写产品名称和颜色。")
+    st.stop()
 
 # 登录后按身份懒加载数据：Admin 需要全量；员工/POS 只加载必要表；供应商只加载对账相关表。
 role_now = st.session_state.get("role")
@@ -5788,7 +5758,6 @@ if use_quick_workspace:
         raise fast_pos.PosError("该员工目前没有此品类的销售权限，未保存订单。")
 
     till_id = hashlib.sha256(f"{role_now}|{viewer}|{scope}".encode()).hexdigest()[:24]
-    quick_scopes = list(CATEGORY_SYSTEMS) if admin_till else st.session_state.get("allowed_category_systems", [])
     reply_key = f"quick_reply_{till_id}"
     orders_key = f"quick_orders_{till_id}"
     event_key = f"quick_event_{till_id}"
@@ -5807,7 +5776,6 @@ if use_quick_workspace:
     data = {
         "products": products, "orders": sales_preview, "lang": st.session_state.lang,
         "scope": scope, "system": ACTIVE_SYSTEM_CONFIG["label"], "bucket": till_id,
-        "systems": [{"id": key, "label": CATEGORY_SYSTEMS[key]["label"]} for key in quick_scopes],
         "admin": admin_till, "cashier": "店长" if admin_till else viewer,
         "date": datetime.now(ZoneInfo("Asia/Singapore")).date().isoformat(),
         "cashiers": list(dict.fromkeys(["店长", *_quick_staff(staff)])) if admin_till else [],
@@ -5822,15 +5790,6 @@ if use_quick_workspace:
         kind = action.get("kind")
         if action.get("scope") != scope:
             reply.update(level="error", message="品类已切换，请核对当前品类。")
-        elif kind == "full":
-            st.session_state.retail_surface_next = "full"
-            st.session_state.admin_page = "main"
-            st.rerun()
-        elif kind == "scope" and action.get("target") in quick_scopes:
-            st.session_state.pop("admin_category_system_selector", None)
-            st.session_state.pop("employee_category_system_selector", None)
-            update_category_system_state(st.session_state, action["target"])
-            st.rerun()
         elif kind == "checkout":
             order = action.get("order")
             reply["order_id"] = order.get("id") if isinstance(order, dict) else None
@@ -5895,26 +5854,11 @@ elif role_now == "jewel":
         '结束日期',
     )
 
-# ================= 🚀 主界面布局 =================
-is_market_insight_surface = role_now in {"showcase", "jewel"} or (
-    role_now == "admin"
-    and st.session_state.get("admin_page") == "market_insight_preview"
-)
-if not is_market_insight_surface:
-    col_title, col_lang = st.columns([8, 2])
-    with col_title:
-        st.title(t("🏙️ Takashimaya 零售管理系统 (云端同步版)", "🏙️ Takashimaya Retail System (Cloud Sync)"))
-        st.caption(t(f"当前系统：{ACTIVE_SYSTEM_CONFIG['label']}{'（旧品牌）' if ACTIVE_CATEGORY_SYSTEM == 'titanium' else ''}", f"Current system: {ACTIVE_SYSTEM_CONFIG['label']}"))
-    with col_lang:
-        lang_choice = st.radio("🌐 Language", ["中文", "English"], index=0 if st.session_state.lang == 'cn' else 1, horizontal=True)
-        if (lang_choice == "中文" and st.session_state.lang != "cn") or (lang_choice == "English" and st.session_state.lang != "en"):
-            st.session_state.lang = 'cn' if lang_choice == "中文" else 'en'
-            st.rerun()
-    if erp_workbook is not None and role_now in {"admin", "employee"} and hasattr(st.components, "v2"):
-        if st.button(t("返回零售工作台", "Back to retail workbench"), key="back_to_till"):
-            st.session_state.retail_surface_next = "quick"
-            st.rerun()
-    q = st.text_input(t("🔍 全局筛查 (输入单号/客户/商品，过滤所有看板)...", "🔍 Quick Search..."), placeholder=t("搜商品/单号/客户...", "Search items/orders/customers..."))
+if workspace_page in {"pos", "inventory", "sales", "margin", "staff", "b2b", "feedback", "inbound", "campaign_bi"}:
+    search_hint = t("员工姓名", "Staff name") if workspace_page == "staff" else t("商品 / 单号 / 客户", "Product / order / customer")
+    q = st.text_input(t("筛选当前页面", "Filter this page"),
+                      placeholder=search_hint,
+                      key="workspace_search")
 else:
     q = ""
 
@@ -5934,7 +5878,7 @@ is_showcase = st.session_state.role == "showcase"
 is_jewel = st.session_state.role == "jewel"
 
 if is_admin and ACTIVE_SYSTEM_PAUSED:
-    st.warning('旧钛杯品牌已暂停运营。这里仅供查阅历史；如需重新销售，请在左侧恢复运营。')
+    st.warning('旧钛杯品牌已暂停运营。这里仅供查阅历史；如需恢复运营，请前往「商品建档与库存设置」。')
     history_stock, history_sales, history_restock = st.tabs(['历史库存', '历史 POS 销售', '历史入库流水'])
     with history_stock:
         st.dataframe(df_stock, hide_index=True, use_container_width=True)
@@ -7864,7 +7808,7 @@ def render_bulk_inventory_import():
 
 
 
-if is_admin and st.session_state.get("admin_page") == "market_insight_preview":
+if is_admin and workspace_page == "market_insight_preview":
     render_market_insight_showcase(
         df_market_insights,
         admin_preview=True,
@@ -7872,38 +7816,28 @@ if is_admin and st.session_state.get("admin_page") == "market_insight_preview":
     )
     st.stop()
 
-if is_admin and st.session_state.get("admin_page") == "market_insight":
+if is_admin and workspace_page == "market_insight":
     render_market_insight_admin()
     st.stop()
 
 
-if is_admin and st.session_state.get("admin_page") == "campaign_bi":
+if is_admin and workspace_page == "campaign_bi":
     render_campaign_bi_center()
     st.stop()
 
-if is_admin and st.session_state.get("admin_page") == "product_category_sales":
+if is_admin and workspace_page == "product_category_sales":
     render_product_category_sales_center()
     st.stop()
 
-if is_admin and st.session_state.get("admin_page") == "expenses":
+if is_admin and workspace_page == "expenses":
     render_admin_finances()
     st.stop()
 
-if is_admin and st.session_state.get("admin_page") == "bulk_inventory":
+if is_admin and workspace_page == "bulk_inventory":
     render_bulk_inventory_import()
     st.stop()
 
-if is_admin:
-    admin_tab_labels = [t("📊 库存", "📊 Inventory"), t("💰 销售", "💰 Sales"), t("📈 毛利", "📈 Margin"), t("👥 考勤", "👥 Staff"), t("💎 净利润", "💎 Net Profit"), t("🤝 B2B订单", "🤝 B2B"), t("🗣️ 客户反馈", "🗣️ Feedback"), t("🧠 战略(BI)", "🧠 BI")]
-    if ACTIVE_CATEGORY_SYSTEM == "titanium":
-        admin_tab_labels.append(t("🛍 Lazada", "🛍 Lazada"))
-    admin_tabs = st.tabs(admin_tab_labels)
-    t1, t2, t3, t4, t5, t6, t7, t8 = admin_tabs[:8]
-    t9 = admin_tabs[8] if ACTIVE_CATEGORY_SYSTEM == "titanium" else None
-elif is_supplier:
-    t1, t2, t3, t4 = st.tabs([t("📊 实时库存快照", "📊 Inventory Snapshot"), t("💰 销售报表对账", "💰 Sales Report"), t("📦 进货对账 (ERP流水)", "📦 Inbound Records"), t("🤝 B2B订单对账", "🤝 B2B Orders")])
-else:
-    t1, t2, t3 = st.tabs([t("📊 实时库存查询", "📊 Inventory Snapshot"), t("🛒 智能POS收银台", "🛒 Smart POS"), t("⏰ 考勤打卡", "⏰ Timeclock")])
+t1 = t2 = t3 = t4 = t5 = t6 = t7 = st.container(key="taka_workspace_body")
 
 # ================= 🚀 公共核心组件函数化 (防丢利器) =================
 
@@ -8997,7 +8931,7 @@ def render_lazada_workspace():
 # =========================================================================================
 # ================================== 🚀 Admin 专属代码 ======================================
 # =========================================================================================
-if is_admin:
+if is_admin and workspace_page == "inventory":
     with t1:
         f_opts_stk = df_stock.copy()
         stock_list_labels = []
@@ -9565,9 +9499,13 @@ if is_admin:
             if st.session_state.lang == 'en': df_r_disp.rename(columns=col_map, inplace=True)
             st.dataframe(df_r_disp, use_container_width=True)
 
+elif is_admin and workspace_page in {"sales", "pos"}:
     with t2:
-        # 🔥 调用统一的 POS 收银引擎
-        render_pos_engine('admin')
+        if workspace_page == "sales":
+            with st.expander(t("销售录入 / 历史补录 / 换货", "Entry / historical sales / exchanges")):
+                render_pos_engine('admin')
+        else:
+            render_pos_engine('admin')
         
         st.divider()
         st.markdown("### 📝 销售流水编辑与防飞单机制")
@@ -9835,6 +9773,7 @@ if is_admin:
         else:
             st.info("No logs.")
 
+elif is_admin and workspace_page == "margin":
     with t3:
         st.subheader("📊 财务与客流报表")
         
@@ -9956,6 +9895,7 @@ if is_admin:
             else:
                 st.info("流水表中没有有效的日期数据。")
 
+elif is_admin and workspace_page == "staff":
     with t4:
         st.subheader("👥 员工档案与门禁管理")
         with st.expander("➕ 新增人员档案 (含合作厂商)", expanded=False):
@@ -11074,6 +11014,7 @@ if is_admin:
                     use_container_width=True,
                 )
 
+elif is_admin and workspace_page == "profit":
     with t5:
         st.subheader("💎 现金口径净利润核算")
         
@@ -11420,6 +11361,7 @@ if is_admin:
                         hide_index=True,
                     )
 
+elif is_admin and workspace_page == "b2b":
     with t6:
         st.subheader("🤝 B2B 大客户与企采订单管理")
         st.info("💡 B2B订单独立核算，免收快闪店抽成！支持【单一商品】与【多件组合套装】双模式。")
@@ -11642,6 +11584,7 @@ if is_admin:
         else:
             st.info("💡 暂无 B2B 订单记录或没有找到符合搜索条件的订单。")
 
+elif is_admin and workspace_page == "feedback":
     with t7:
         st.subheader("🗣️ 新加坡本地客户产品反馈池")
         st.info("💡 收集一线真实声音：不论是产品性能还是非产品的本土化优化，都是下一步行动的数据支撑！")
@@ -11753,22 +11696,15 @@ if is_admin:
         else:
             st.info("💡 暂无客户反馈记录或没有找到符合条件的反馈。")
 
-    with t8:
-        st.subheader("🧠 战略 BI")
-        st.info("新的 BI 已移到左侧「📅 档期中心 / Popup 对比」。在那里可以管理档期、做单档期 SKU 复盘，并进行两个 popup 档期对比。")
-        if st.button("📅 打开档期中心 / Popup 对比", type="primary", use_container_width=True, key="open_campaign_bi_from_tab"):
-            st.session_state.admin_page = "campaign_bi"
-            st.rerun()
-
-    if t9 is not None:
-        with t9:
-            render_lazada_workspace()
+elif is_admin and workspace_page == "lazada" and ACTIVE_CATEGORY_SYSTEM == "titanium":
+    render_lazada_workspace()
 
 # ================= 🚀 Tab 3/4: 厂商专属层 (Supplier) =================
-elif is_supplier:
+elif is_supplier and workspace_page == "inventory":
     with t1:
         render_inventory_snapshot('supplier')
         
+elif is_supplier and workspace_page == "sales":
     with t2:
         st.subheader(t("🧾 销售产品对账查询", "🧾 Sold Items Reconciliation"))
         if not df_sales.empty:
@@ -11801,6 +11737,7 @@ elif is_supplier:
                     st.dataframe(df_disp, use_container_width=True, hide_index=True)
                 else: st.info(t("该区间内无符合条件的记录。", "No records found in this range."))
     
+elif is_supplier and workspace_page == "inbound":
     with t3:
         st.subheader(t("📦 进货与入库对账单 (ERP 底单)", "📦 Inbound Records"))
         r_s, r_e = date_range_picker("📅 入库对账日期区间", "📅 Inbound Record Date Range", key="supplier_restock_range_today")
@@ -11837,6 +11774,7 @@ elif is_supplier:
                 else:
                     st.info(t("该区间无对账记录。", "No records in range."))
 
+elif is_supplier and workspace_page == "b2b":
     with t4:
         st.subheader(t("🤝 B2B 订单对账单", "🤝 B2B Orders"))
         b_s, b_e = date_range_picker("📅 B2B 订单日期区间", "📅 B2B Order Date Range", key="supplier_b2b_range_today")
@@ -11871,12 +11809,17 @@ elif is_supplier:
                     st.info(t("该区间无数据。", "No records in range."))
 
 # ================= 🚀 Tab 3: 员工打卡层 (Employee) =================
-elif is_employee:
+elif is_employee and workspace_page == "inventory":
     with t1:
         render_inventory_snapshot('employee')
         
+elif is_employee and workspace_page in {"sales", "pos"}:
     with t2:
-        render_pos_engine('employee')
+        if workspace_page == "sales":
+            with st.expander(t("销售录入 / 换货", "Sales entry / exchanges")):
+                render_pos_engine('employee')
+        else:
+            render_pos_engine('employee')
         st.divider()
         st.markdown(t("### 📝 我的销售流水 (只读)", "### 📝 My Sales Logs (Read-only)"))
         log_date = st.date_input(t("查询日期", "Log Date"), value=datetime.now().date(), key="employee_sales_log_date")
@@ -11900,6 +11843,7 @@ elif is_employee:
             else:
                 st.write(t("该日期暂无你的销售流水。", "No sales logs for you on this date."))
                 
+elif is_employee and workspace_page == "staff":
     with t3:
         st.subheader(t("⏰ 员工考勤打卡", "⏰ Staff Timeclock"))
         st.info(t("💡 请如实填报您的上下班时间，系统将自动核算工资。", "💡 Please log your daily working hours below. System will auto-calculate wage."))

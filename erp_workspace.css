@@ -1,0 +1,141 @@
+.stApp {
+  --taka-canvas: #f2f5ef;
+  --taka-paper: #fff;
+  --taka-ink: #232e28;
+  --taka-muted: #52635a;
+  --taka-rule: #dce4da;
+  --taka-green: #125849;
+  --taka-forest: #193e35;
+  --taka-orange: #df784a;
+  --taka-wash: #e4efe7;
+  --taka-sidebar: #e9eee6;
+  --taka-control: #fbfcfa;
+  background: var(--taka-canvas);
+  color: var(--taka-ink);
+}
+[data-testid="stHeader"] { background: var(--taka-canvas); }
+[data-testid="stMainBlockContainer"] { max-width: 1440px; padding: 3.6rem 2.5rem 4rem; }
+[data-testid="stSidebar"] { background: var(--taka-sidebar); border-right: 1px solid var(--taka-rule); }
+[data-testid="stSidebarUserContent"] { padding-top: 1.3rem; }
+.taka-masthead, .taka-side-brand {
+  display: flex; align-items: center; gap: .8rem; min-width: 0;
+}
+.taka-masthead { border-bottom: 1px solid var(--taka-rule); padding: .25rem 0 .85rem; }
+.taka-mark {
+  display: grid; place-items: center; flex: 0 0 auto; width: 44px; height: 44px;
+  background: #193e35; color: white; border-bottom: 3px solid var(--taka-orange);
+  border-radius: 7px; font: 700 26px/1 Georgia, serif;
+}
+.taka-side-brand .taka-mark { width: 32px; height: 32px; font-size: 19px; }
+.taka-side-brand strong, .taka-heading > span {
+  color: var(--taka-green); font-size: .73rem; font-weight: 700;
+}
+.taka-heading { flex: 1; min-width: 0; }
+.taka-heading h1 {
+  color: var(--taka-ink); font-size: 1.65rem; font-weight: 700;
+  letter-spacing: 0; line-height: 1.25; padding: 0; margin: .13rem 0 0; overflow-wrap: anywhere;
+}
+.taka-context {
+  flex: 0 1 auto; color: var(--taka-muted); font-size: .82rem;
+  text-align: end; overflow-wrap: anywhere;
+}
+.taka-context:empty { display: none; }
+.st-key-taka_workspace_nav { padding-bottom: .55rem; border-bottom: 1px solid var(--taka-rule); }
+.st-key-taka_workspace_nav label { font-weight: 650; }
+.st-key-taka_workspace_nav [role="group"] { border-color: #bacbbd; background: var(--taka-paper); }
+.st-key-workspace_login { max-width: 31rem; margin: clamp(.7rem, 9vh, 6rem) auto 0; }
+.st-key-workspace_login [data-testid="stRadio"] { margin-top: .45rem; }
+.st-key-workspace_login [data-testid="stButton"] { margin-top: .25rem; }
+
+.stApp :is(h1,h2,h3,h4) { letter-spacing: 0; color: var(--taka-ink); overflow-wrap: anywhere; }
+.stApp [data-testid="stHeading"] h1 { font-size: 1.55rem; }
+.stApp [data-testid="stHeading"] h2 { font-size: 1.28rem; }
+.stApp [data-testid="stHeading"] h3 { font-size: 1.08rem; }
+.stApp :is([data-testid="stWidgetLabel"], [data-testid="stCaptionContainer"]) {
+  color: var(--taka-muted);
+}
+.stApp :is([data-testid="stForm"],[data-testid="stExpander"] details,[data-testid="stFileUploaderDropzone"]) {
+  border: 1px solid var(--taka-rule); border-radius: 7px; background: var(--taka-paper);
+}
+.stApp [data-testid="stExpander"] summary { min-height: 43px; color: var(--taka-ink); }
+.stApp [data-testid="stExpander"] details:has([data-testid="stForm"]) [data-testid="stForm"] {
+  background: transparent;
+}
+.stApp :is([data-testid="stDataFrame"], [data-testid="stTable"]) {
+  max-width: 100%; border-radius: 7px; overflow: auto;
+}
+.stApp :is([data-testid="stVegaLiteChart"], [data-testid="stPlotlyChart"]) {
+  max-width: 100%; overflow: auto; background: var(--taka-paper); border-radius: 7px;
+}
+.stApp [role="tablist"] { gap: .25rem; }
+.stApp [data-testid="stTab"] { min-height: 44px; color: var(--taka-muted); }
+.stApp [data-testid="stTab"][aria-selected="true"] { color: var(--taka-green); font-weight: 700; }
+.stApp [data-testid="stTab"] .react-aria-SelectionIndicator { background: var(--taka-green); }
+.stApp [data-testid="stMetric"] { min-width: 0; }
+.stApp [data-testid="stMetricValue"] {
+  color: var(--taka-forest); font-size: 1.68rem; font-variant-numeric: tabular-nums;
+}
+.stApp [data-testid="stMetric"] :is([data-testid="stMetricValue"],[data-testid="stMetricLabel"]) {
+  white-space: normal; overflow-wrap: anywhere;
+}
+.stApp [data-testid="stMetricLabel"] :is(div,p) { white-space: normal; overflow-wrap: anywhere; }
+.stApp :is([data-testid="stBaseButton-primary"],[data-testid="stBaseButton-secondary"],
+           [data-testid="stBaseButton-kind-secondary"]) { border-radius: 6px; min-height: 40px; }
+.stApp [data-testid="stBaseButton-primary"] { background: #125849; color: #fff; border-color: #125849; }
+.stApp [data-testid="stBaseButton-primary"]:hover:enabled { background: #193e35; }
+.stApp :is([data-testid="stBaseButton-secondary"],[data-testid="stBaseButton-kind-secondary"]) {
+  color: var(--taka-forest); background: var(--taka-paper); border-color: #c9d6cb;
+}
+.stApp :is([data-testid="stBaseButton-secondary"], [data-testid="stBaseButton-kind-secondary"]):hover:enabled {
+  color: var(--taka-green); background: var(--taka-wash); border-color: #a5baab;
+}
+.stApp :is([data-baseweb="input"], [data-baseweb="base-input"], [data-baseweb="textarea"],
+           [data-baseweb="select"] > div) {
+  color: var(--taka-ink); background-color: var(--taka-control); border-radius: 6px;
+}
+.stApp :is(input, textarea) { color: var(--taka-ink); }
+.stApp :is([data-baseweb="input"], [data-baseweb="textarea"], [data-baseweb="select"] > div):focus-within {
+  border-color: var(--taka-green);
+}
+.stApp :is([data-testid="stSelectbox"], [data-testid="stMultiSelect"]) [role="group"]:focus-within {
+  border-color: var(--taka-green); outline-color: var(--taka-green);
+}
+.stApp :is([data-testid="stButton"],[data-testid="stDownloadButton"]) button p { overflow-wrap: anywhere; }
+.stApp :focus-visible { outline-color: var(--taka-green); }
+
+@media (prefers-color-scheme: dark) {
+  .stApp {
+    --taka-canvas: #232823;
+    --taka-paper: #2a322d;
+    --taka-ink: #edf2eb;
+    --taka-muted: #b6c7ba;
+    --taka-rule: #434e44;
+    --taka-green: #abcfb8;
+    --taka-forest: #ddede1;
+    --taka-wash: #35483c;
+    --taka-sidebar: #1e2621;
+    --taka-control: #303932;
+  }
+  .stApp :is([data-testid="stBaseButton-secondary"], [data-testid="stBaseButton-kind-secondary"]),
+  .st-key-taka_workspace_nav [role="group"] { border-color: var(--taka-rule); }
+}
+
+@media (max-width: 768px) {
+  [data-testid="stMainBlockContainer"] { padding: 3.15rem .95rem 4rem; }
+  .taka-heading h1 { font-size: 1.3rem; }
+  .taka-context { font-size: .75rem; max-width: 36%; }
+  .taka-mark { width: 37px; height: 37px; font-size: 22px; }
+  .stApp [data-testid="stHeading"] h1 { font-size: 1.35rem; }
+  .stApp [data-testid="stMetricValue"] { font-size: 1.35rem; }
+  .stApp [data-testid="stHorizontalBlock"] { flex-wrap: wrap; row-gap: .75rem; }
+  .stApp [data-testid="stHorizontalBlock"] > [data-testid="stColumn"] { flex: 1 1 100%; width: auto; min-width: 0; }
+  .stApp [data-testid="stHorizontalBlock"] > [data-testid="stColumn"]:has([data-testid="stMetric"]):not(:has([data-testid="stHorizontalBlock"])) {
+    flex: 1 1 calc(50% - 1rem); min-width: min(8rem, 100%);
+  }
+  .st-key-taka_workspace_nav [data-testid="stHorizontalBlock"] > [data-testid="stColumn"] {
+    flex: 1 1 calc(50% - .5rem);
+  }
+  .stApp :is([data-testid="stButton"],[data-testid="stDownloadButton"],[data-testid="stFormSubmitButton"]) button { min-height: 44px; white-space: normal; }
+  .stApp :is([data-baseweb="input"],[data-baseweb="select"] > div,[data-testid="stSelectbox"] [role="group"]) { min-height: 44px; }
+  .stApp :is(input,textarea) { font-size: 16px; }
+}

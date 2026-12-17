@@ -62,7 +62,7 @@ export default function ({ data, parentElement, setTriggerValue }) {
     const { cart, pending, query, view, cashier, date } = state;
     try { sessionStorage.setItem(cacheKey, JSON.stringify({ cart,pending,query,view,cashier,date })); } catch { /* private mode */ }
   };
-  const event = (kind, order, target) => state.send("action", { kind, nonce:nonce(), scope:data.scope, order, target });
+  const event = (kind, order) => state.send("action", { kind, nonce:nonce(), scope:data.scope, order });
   if (data.reply && state.lastReply !== data.reply.nonce) {
     const reply = data.reply;
     state.lastReply = reply.nonce;
@@ -78,25 +78,10 @@ export default function ({ data, parentElement, setTriggerValue }) {
 
   if (recreate) {
     workspace.replaceChildren();
-    const brand = node("div","brand");
-    const labels = node("div");
-    labels.append(node("h1","", tx("零售工作台","Retail workbench")), node("small","", "TAKA"));
-    brand.append(node("span","mark","T"), labels);
     state.nav = node("nav","nav");
-    state.nav.setAttribute("aria-label", tx("工作台页面","Workbench pages"));
-    const tools = node("div","tools");
-    tools.append(state.nav, button(tx("刷新库存和流水","Refresh inventory and sales"),"icon", () => event(state.view === "orders" ? "orders" : "refresh"),"refresh"));
+    state.nav.setAttribute("aria-label", tx("收银视图","Checkout views"));
     const head = node("div","head");
-    const dept = node("select","system"); dept.setAttribute("aria-label",tx("当前品类","Department"));
-    for (const group of data.systems) {
-      const option = node("option","",group.label); option.value = group.id; dept.append(option);
-    }
-    dept.value = data.scope;
-    dept.disabled = data.systems.length < 2 || !!state.pending;
-    dept.addEventListener("change",() => { if (!state.pending) event("scope",undefined,dept.value); });
-    const other = button(data.admin ? tx("管理后台","Admin") : tx("全部功能","Full workspace"),"quiet",() => event("full"),"orders");
-    head.append(brand, dept, other, tools);
-    state.department = dept;
+    head.append(state.nav, button(tx("刷新库存和流水","Refresh inventory and sales"),"icon", () => event(state.view === "orders" ? "orders" : "refresh"),"refresh"));
     state.status = node("div","status");
     state.status.setAttribute("role","status");
     state.status.hidden = true;
@@ -307,7 +292,6 @@ export default function ({ data, parentElement, setTriggerValue }) {
     checkout.disabled = (!state.cart.length && !state.pending) || !!data.paused || state.busy;
     footer.append(amount,checkout); state.cartPanel.append(footer);
     state.cartShortcut.replaceChildren(icon("cart"),node("span","",`${tx("购物车","Cart")} · ${qty}`),node("span","number",money(total)));
-    state.department.disabled = state.data.systems.length < 2 || !!state.pending;
     if (state.view === "pos" && state.catalogRows) catalogList();
   }
   function renderView() {
