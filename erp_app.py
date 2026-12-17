@@ -22,7 +22,14 @@ from erp_auth import hash_pin, pin_matches, protect_staff_rows
 from erp_identity import ManagerIdentity, OWNER
 import fast_pos
 import fast_pos_ui
-import erp_workspace_ui
+
+# A running Streamlit worker can still have the original workspace module loaded.
+try:
+    import erp_workspace_ui_v2 as erp_workspace_ui
+except ModuleNotFoundError as exc:
+    if exc.name != "erp_workspace_ui_v2":
+        raise
+    import erp_workspace_ui
 
 # Popup BI is kept inside app.py so Streamlit Cloud can run even when only this file is deployed.
 BI_SKU_KEYS = ["商品名称", "颜色"]
@@ -2932,7 +2939,8 @@ def get_employee_commission_view(commission_result, staff_name):
     }
 
 # --- 1. 配置与云端数据库初始化 ---
-st.set_page_config(page_title=erp_workspace_ui.BRAND_NAME, layout="wide", initial_sidebar_state="collapsed")
+st.set_page_config(page_title=getattr(erp_workspace_ui, "BRAND_NAME", "RRMountainsong Retail"),
+                   layout="wide", initial_sidebar_state="collapsed")
 erp_workspace_ui.apply_styles()
 
 erp_workbook = None
@@ -5545,7 +5553,8 @@ else:
                 )
         else:
             erp_workspace_ui.select_page(workspace_page, options, t, role_now)
-    erp_workspace_ui.mobile_bar(workspace_page, options, t, role_now)
+    if mobile_bar := getattr(erp_workspace_ui, "mobile_bar", None):
+        mobile_bar(workspace_page, options, t, role_now)
 
 with st.sidebar:
     erp_workspace_ui.side_brand()

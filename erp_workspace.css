@@ -146,9 +146,11 @@
   .stApp [data-testid="stHorizontalBlock"] > [data-testid="stColumn"]:has([data-testid="stMetric"]):not(:has([data-testid="stHorizontalBlock"])) {
     flex: 1 1 calc(50% - 1rem); min-width: min(8rem, 100%);
   }
-  .st-key-taka_desktop_pages,
-  .st-key-taka_workspace_nav [data-testid="stColumn"]:has(.st-key-taka_desktop_pages),
-  .st-key-taka_workspace_nav:not(:has(.st-key-workspace_system)) { display: none; }
+  .stApp:has(.st-key-taka_mobile_bar) :is(
+    .st-key-taka_desktop_pages,
+    .st-key-taka_workspace_nav [data-testid="stColumn"]:has(.st-key-taka_desktop_pages),
+    .st-key-taka_workspace_nav:not(:has(.st-key-workspace_system))
+  ) { display: none; }
   .stApp:has(.st-key-taka_mobile_bar) {
     --taka-dock: 64px;
   }
