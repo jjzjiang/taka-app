@@ -5776,6 +5776,8 @@ if use_quick_workspace:
     data = {
         "products": products, "orders": sales_preview, "lang": st.session_state.lang,
         "scope": scope, "system": ACTIVE_SYSTEM_CONFIG["label"], "bucket": till_id,
+        # A stale till can still render; category switching belongs to the shared navigation.
+        "systems": [{"id": scope, "label": ACTIVE_SYSTEM_CONFIG["label"]}],
         "admin": admin_till, "cashier": "店长" if admin_till else viewer,
         "date": datetime.now(ZoneInfo("Asia/Singapore")).date().isoformat(),
         "cashiers": list(dict.fromkeys(["店长", *_quick_staff(staff)])) if admin_till else [],
@@ -5790,6 +5792,9 @@ if use_quick_workspace:
         kind = action.get("kind")
         if action.get("scope") != scope:
             reply.update(level="error", message="品类已切换，请核对当前品类。")
+        elif kind == "full":
+            st.session_state.admin_page = "inventory"
+            st.rerun()
         elif kind == "checkout":
             order = action.get("order")
             reply["order_id"] = order.get("id") if isinstance(order, dict) else None
