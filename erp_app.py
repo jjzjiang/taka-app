@@ -14,11 +14,14 @@ from urllib.request import Request, urlopen
 import xml.etree.ElementTree as ET
 from itertools import combinations
 from contextlib import contextmanager
+from zoneinfo import ZoneInfo
 from openpyxl import Workbook
 from openpyxl.styles import Alignment, Font, PatternFill
 from erp_workbook import SupabaseApi, Workbook as ErpWorkbook, WorkbookUnavailable, WriteConflict
 from erp_auth import hash_pin, pin_matches, protect_staff_rows
 from erp_identity import ManagerIdentity, OWNER
+import fast_pos
+import fast_pos_ui
 
 # Popup BI is kept inside app.py so Streamlit Cloud can run even when only this file is deployed.
 BI_SKU_KEYS = ["商品名称", "颜色"]
@@ -5404,8 +5407,17 @@ if st.session_state.pop("_category_restore_needs_rerun", False):
 # 日期筛选已改为各看板独立选择，不再使用侧边栏全局档期。
 
 # ================= 🚀 侧边栏 =================
+use_quick_workspace = False
+if requested_surface := st.session_state.pop("retail_surface_next", None):
+    st.session_state.retail_surface = requested_surface
 with st.sidebar:
-    st.header(t("🔐 系统门禁", "🔐 System Access"))
+    quick_sidebar = (erp_workbook is not None and hasattr(st.components, "v2")
+                      and st.session_state.role in {"admin", "employee"}
+                      and st.session_state.get("retail_surface", "quick") == "quick")
+    if quick_sidebar:
+        st.markdown('<div class="taka-side-brand"><span>T</span><strong>TAKA</strong></div>', unsafe_allow_html=True)
+    else:
+        st.header(t("🔐 系统门禁", "🔐 System Access"))
     
     if st.session_state.role is not None:
         if st.session_state.role == "admin": user_emoji = "👑"
@@ -5414,10 +5426,14 @@ with st.sidebar:
         elif st.session_state.role == "jewel": user_emoji = "🏢"
         else: user_emoji = "🧑‍💼"
         
-        st.success(t(f"{user_emoji} 欢迎回来：{st.session_state.current_user}", f"{user_emoji} Welcome back: {st.session_state.current_user}"))
-        st.caption(t(f"当前系统：{ACTIVE_SYSTEM_CONFIG['label']}{'（旧品牌）' if ACTIVE_CATEGORY_SYSTEM == 'titanium' else ''}", f"Current system: {ACTIVE_SYSTEM_CONFIG['label']}"))
+        if quick_sidebar:
+            st.caption(st.session_state.current_user)
+        else:
+            st.success(t(f"{user_emoji} 欢迎回来：{st.session_state.current_user}", f"{user_emoji} Welcome back: {st.session_state.current_user}"))
+            st.caption(t(f"当前系统：{ACTIVE_SYSTEM_CONFIG['label']}{'（旧品牌）' if ACTIVE_CATEGORY_SYSTEM == 'titanium' else ''}", f"Current system: {ACTIVE_SYSTEM_CONFIG['label']}"))
         
-        if st.button(t("🚪 退出系统 (交接班)", "🚪 Logout (Handover)"), use_container_width=True):
+        logout_label = t("退出账号", "Sign out") if quick_sidebar else t("🚪 退出系统 (交接班)", "🚪 Logout (Handover)")
+        if st.button(logout_label, use_container_width=True):
             st.session_state.role = None
             st.session_state.current_user = None
             st.session_state.allowed_category_systems = []
@@ -5427,10 +5443,23 @@ with st.sidebar:
             st.rerun()
             
         is_admin = (st.session_state.role == "admin")
+        if erp_workbook is not None and hasattr(st.components, "v2") and st.session_state.role in {"admin", "employee"}:
+            surfaces = {"quick": t("零售工作台", "Retail workbench"),
+                        "full": t("完整后台" if is_admin else "完整员工功能", "Full workspace")}
+            use_quick_workspace = st.selectbox(t("工作台", "Workspace"), list(surfaces),
+                                               format_func=surfaces.get, key="retail_surface") == "quick"
+            if use_quick_workspace:
+                language = st.selectbox("Language / 语言", ["cn", "en"],
+                                        index=0 if st.session_state.lang == "cn" else 1,
+                                        format_func={"cn": "中文", "en": "English"}.get, key="quick_workbench_language")
+                if language != st.session_state.lang:
+                    st.session_state.lang = language
+                    st.rerun()
         
-        st.divider()
-        
-        if is_admin:
+        if not use_quick_workspace:
+            st.divider()
+
+        if is_admin and not use_quick_workspace:
             system_keys = list(CATEGORY_SYSTEMS.keys())
             system_labels = [CATEGORY_SYSTEMS[key]["label"] + ("（旧品牌·已暂停）" if key == 'titanium' and LEGACY_TITANIUM_PAUSED else "（旧品牌）" if key == 'titanium' else "") for key in system_keys]
             current_idx = system_keys.index(ACTIVE_CATEGORY_SYSTEM) if ACTIVE_CATEGORY_SYSTEM in system_keys else 0
@@ -5439,6 +5468,7 @@ with st.sidebar:
             if selected_key != st.session_state.get("current_category_system", DEFAULT_CATEGORY_SYSTEM):
                 update_category_system_state(st.session_state, selected_key)
                 st.rerun()
+        if is_admin and not use_quick_workspace:
             if ACTIVE_CATEGORY_SYSTEM == 'titanium':
                 with st.expander('旧钛杯运营状态', expanded=ACTIVE_SYSTEM_PAUSED):
                     st.info('当前已暂停，可查历史但不能写入。' if ACTIVE_SYSTEM_PAUSED else '当前仍在运营；确认暂停后将关闭旧品牌写入。')
@@ -5627,7 +5657,7 @@ with st.sidebar:
             if ACTIVE_CATEGORY_SYSTEM not in allowed_systems:
                 update_category_system_state(st.session_state, allowed_systems[0])
                 st.rerun()
-            if len(allowed_systems) > 1:
+            if len(allowed_systems) > 1 and not use_quick_workspace:
                 system_labels = [CATEGORY_SYSTEMS[key]["label"] for key in allowed_systems]
                 current_idx = allowed_systems.index(ACTIVE_CATEGORY_SYSTEM) if ACTIVE_CATEGORY_SYSTEM in allowed_systems else 0
                 selected_label = st.radio("我的系统", system_labels, index=current_idx, key="employee_category_system_selector")
@@ -5719,6 +5749,109 @@ if st.session_state.role is None:
 
 # 登录后按身份懒加载数据：Admin 需要全量；员工/POS 只加载必要表；供应商只加载对账相关表。
 role_now = st.session_state.get("role")
+
+
+def _quick_staff(records):
+    entries = [str(row.get("员工姓名", "")).strip() for row in records
+               if str(row.get("状态", "")).strip() != "离职"
+               and _resolve_person_role(row.get("职位", "")) == "employee"
+               and employee_has_system_access(row.get(SYSTEM_PERMISSION_COL, ""), ACTIVE_CATEGORY_SYSTEM)]
+    return list(dict.fromkeys(name for name in entries if name))
+
+
+def _quick_read(book, sheet, values=False):
+    try:
+        source = book.worksheet(sheet)
+        return source.get_all_values() if values else source.get_all_records()
+    except WorksheetNotFound:
+        return []
+
+
+if use_quick_workspace:
+    viewer = str(st.session_state.get("current_user") or "").strip()
+    scope = ACTIVE_CATEGORY_SYSTEM
+    staff = df_employee.to_dict("records")
+    admin_till = role_now == "admin"
+    if not admin_till and (not viewer or viewer not in _quick_staff(staff)):
+        st.warning("当前员工没有这个品类的收银权限。")
+        st.stop()
+
+    def authorize_quick_checkout(book, entered_cashier):
+        settings = _quick_read(book, SYSTEM_SETTINGS_SHEET)
+        if system_operating_state(settings, scope) == "暂停":
+            raise fast_pos.PosError("这个品类已暂停运营，未保存订单。")
+        staff_names = _quick_staff(_quick_read(book, EMP_SHEET))
+        if admin_till and entered_cashier in ["店长", *staff_names]:
+            return entered_cashier
+        if not admin_till and viewer in staff_names:
+            return viewer
+        raise fast_pos.PosError("该员工目前没有此品类的销售权限，未保存订单。")
+
+    till_id = hashlib.sha256(f"{role_now}|{viewer}|{scope}".encode()).hexdigest()[:24]
+    quick_scopes = list(CATEGORY_SYSTEMS) if admin_till else st.session_state.get("allowed_category_systems", [])
+    reply_key = f"quick_reply_{till_id}"
+    orders_key = f"quick_orders_{till_id}"
+    event_key = f"quick_event_{till_id}"
+    try:
+        products = fast_pos.catalog(_quick_read(erp_workbook, STOCK_SHEET, values=True))
+        for item in products:
+            item["rawColor"] = item["color"]
+            item["search"] = f"{item['name']} {item['color']}"
+            if st.session_state.lang == "en":
+                item["name"], item["color"] = t_val(item["name"], "en"), t_val(item["color"], "en")
+        sales_preview = (fast_pos.recent_sales(erp_workbook, SALES_SHEET, None if admin_till else viewer)
+                         if st.session_state.get(orders_key) else None)
+    except (fast_pos.PosError, WorkbookUnavailable) as error:
+        st.error(str(error))
+        st.stop()
+    data = {
+        "products": products, "orders": sales_preview, "lang": st.session_state.lang,
+        "scope": scope, "system": ACTIVE_SYSTEM_CONFIG["label"], "bucket": till_id,
+        "systems": [{"id": key, "label": CATEGORY_SYSTEMS[key]["label"]} for key in quick_scopes],
+        "admin": admin_till, "cashier": "店长" if admin_till else viewer,
+        "date": datetime.now(ZoneInfo("Asia/Singapore")).date().isoformat(),
+        "cashiers": list(dict.fromkeys(["店长", *_quick_staff(staff)])) if admin_till else [],
+        "paused": ACTIVE_SYSTEM_PAUSED, "reply": st.session_state.get(reply_key),
+    }
+    with st.container(key="new_till_shell"):
+        action = fast_pos_ui.mount(data, key=f"taka_till_{till_id}")
+    event_nonce = action.get("nonce") if isinstance(action, dict) else None
+    if isinstance(event_nonce, str) and len(event_nonce) <= 40 and event_nonce != st.session_state.get(event_key):
+        st.session_state[event_key] = event_nonce
+        reply = {"nonce": event_nonce, "level": "ok"}
+        kind = action.get("kind")
+        if action.get("scope") != scope:
+            reply.update(level="error", message="品类已切换，请核对当前品类。")
+        elif kind == "full":
+            st.session_state.retail_surface_next = "full"
+            st.session_state.admin_page = "main"
+            st.rerun()
+        elif kind == "scope" and action.get("target") in quick_scopes:
+            st.session_state.pop("admin_category_system_selector", None)
+            st.session_state.pop("employee_category_system_selector", None)
+            update_category_system_state(st.session_state, action["target"])
+            st.rerun()
+        elif kind == "checkout":
+            order = action.get("order")
+            reply["order_id"] = order.get("id") if isinstance(order, dict) else None
+            try:
+                receipt = fast_pos.checkout(erp_workbook, STOCK_SHEET, SALES_SHEET, scope, order,
+                                            authorize_quick_checkout, [SYSTEM_SETTINGS_SHEET, EMP_SHEET])
+                st.session_state.last_order_id = receipt.order_id
+                st.session_state.stock_reset_key += 1
+                st.session_state.sales_reset_key += 1
+                reply["message"] = t(f"已保存订单 {receipt.order_id}。", f"Order saved: {receipt.order_id}.")
+            except (fast_pos.PosError, WriteConflict, WorkbookUnavailable) as error:
+                reply.update(level="error", message=str(error), uncertain=isinstance(error, WorkbookUnavailable))
+        elif kind == "orders":
+            st.session_state[orders_key] = True
+            reply["message"] = ""
+        elif kind == "refresh":
+            reply["message"] = t("库存已刷新。", "Inventory refreshed.")
+        st.session_state[reply_key] = reply
+        st.rerun()
+    st.stop()
+
 if role_now == "admin":
     if erp_workbook is not None:
         erp_workbook.prefetch(all_sheets)
@@ -5776,6 +5909,10 @@ if not is_market_insight_surface:
         lang_choice = st.radio("🌐 Language", ["中文", "English"], index=0 if st.session_state.lang == 'cn' else 1, horizontal=True)
         if (lang_choice == "中文" and st.session_state.lang != "cn") or (lang_choice == "English" and st.session_state.lang != "en"):
             st.session_state.lang = 'cn' if lang_choice == "中文" else 'en'
+            st.rerun()
+    if erp_workbook is not None and role_now in {"admin", "employee"} and hasattr(st.components, "v2"):
+        if st.button(t("返回零售工作台", "Back to retail workbench"), key="back_to_till"):
+            st.session_state.retail_surface_next = "quick"
             st.rerun()
     q = st.text_input(t("🔍 全局筛查 (输入单号/客户/商品，过滤所有看板)...", "🔍 Quick Search..."), placeholder=t("搜商品/单号/客户...", "Search items/orders/customers..."))
 else:
